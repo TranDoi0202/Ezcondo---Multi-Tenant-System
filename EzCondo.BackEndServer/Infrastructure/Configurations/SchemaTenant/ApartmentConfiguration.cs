@@ -26,7 +26,10 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 
 			b.Property(x => x.TenantId)
 				.IsRequired();
-			
+
+			b.Property(x => x.OccupancyStatus)
+				.IsRequired();
+
 			b.HasOne(x => x.Tenant)
 				.WithMany(x => x.Apartments)
 				.HasForeignKey(x => x.TenantId)
@@ -35,8 +38,21 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			b.HasOne(x => x.Resident)
 				.WithMany(x => x.Apartments)
 				.HasForeignKey(x => x.ApartmentRenter)
+				.IsRequired(false)
 				.OnDelete(DeleteBehavior.NoAction);
-			
+
+			b.Property(x => x.BuildingBlock)
+				.HasMaxLength(50);
+
+			b.Property(x => x.Floor)
+				.HasColumnType("smallint");
+
+			b.Property(x => x.InternalNote)
+				.HasMaxLength(1000);
+
+			b.Property(x => x.UpdatedAt)
+				.IsConcurrencyToken();
+
 			b.ToTable(x =>
 			{
 				x.HasCheckConstraint(
@@ -48,6 +64,10 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 					"CK_tenant_apartments_bedroom_positive",
 					"bedroom >= 0"
 					);
+
+				x.HasCheckConstraint(
+					"CK_tenant_apartments_floor_non_negative",
+					"floor IS NULL OR floor >= 0");
 			});
 
 			b.HasIndex(x => new { x.TenantId, x.ApartmentNo })

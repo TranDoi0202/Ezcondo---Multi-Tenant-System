@@ -5,7 +5,7 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaTenant
 	public class InvoiceDetail
 	{
 		public Guid Id { get; set; }
-		public int Quantity { get; set; }
+		public decimal Quantity { get; set; }
 		public decimal UnitPrice { get; set; }
 		public decimal Amount { get; set; }
 		public string? Description { get; set; }

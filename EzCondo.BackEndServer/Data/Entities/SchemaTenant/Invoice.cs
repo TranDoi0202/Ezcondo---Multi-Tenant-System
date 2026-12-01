@@ -25,6 +25,8 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaTenant
 		public DateTimeOffset? DeletedAt { get; set; }
 		public DateTimeOffset CreatedAt { get; set; }
 		public DateTimeOffset? UpdatedAt { get; set; }
+		public Guid? PublishedByStaff { get; set; }
+		public User? StaffPublished { get; set; }
 
 		public Tenant Tenant { get; set; } = null!;
 		public Apartment Apartment { get; set; } = null!;
@@ -35,6 +37,6 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaTenant
 
 		public ICollection<InvoiceDetail> InvoiceDetails { get; set; } = new List<InvoiceDetail>();
 		public ICollection<InvoicePaymentAttempt> InvoicePaymentAttempts { get; set; } = new List<InvoicePaymentAttempt>();
-
+		public ICollection<InvoiceEditHistory> EditHistories { get; set; } = new List<InvoiceEditHistory>();
 	}
 }

@@ -1,21 +1,28 @@
-﻿using EzCondo.BackEndServer.Data.Enums;
-using Microsoft.EntityFrameworkCore;
+﻿using EzCondo.BackEndServer.Data.Entities;
+using EzCondo.BackEndServer.Data.Entities.SchemaIdentity;
+using EzCondo.BackEndServer.Data.Entities.SchemaNotification;
+using EzCondo.BackEndServer.Data.Entities.SchemaPayment;
+using EzCondo.BackEndServer.Data.Entities.SchemaPlatform;
+using EzCondo.BackEndServer.Data.Entities.SchemaSecurity;
+using EzCondo.BackEndServer.Data.Entities.SchemaTenant;
+using EzCondo.BackEndServer.Data.Enums;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using System;
 using IdentityUser = Microsoft.AspNetCore.Identity.IdentityUser;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
-using EzCondo.BackEndServer.Data.Entities.SchemaPayment;
-using EzCondo.BackEndServer.Data.Entities;
-using EzCondo.BackEndServer.Data.Entities.SchemaIdentity;
-using EzCondo.BackEndServer.Data.Entities.SchemaSecurity;
-using EzCondo.BackEndServer.Data.Entities.SchemaPlatform;
-using EzCondo.BackEndServer.Data.Entities.SchemaTenant;
 
 namespace EzCondo.BackEndServer.Data
 {
 	public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : IdentityUserContext<User, Guid>(options)
 	{
-		public DbSet<Contract> Contracts => Set<Contract>(); 
+		public DbSet<Contract> Contracts => Set<Contract>();
+		public DbSet<Notification> Notifications => Set<Notification>();
+		public DbSet<ApartmentEditHistory> ApartmentEditHistories => Set<ApartmentEditHistory>();
+		public DbSet<ProviderAccount> ProviderAccounts => Set<ProviderAccount>();
+		public DbSet<SubscriptionPaymentAllocation> SubscriptionPaymentAllocations => Set<SubscriptionPaymentAllocation>();
+		public DbSet<PaymentRequest> PaymentRequests => Set<PaymentRequest>();
+		public DbSet<SubscriptionPaymentAttempt> SubscriptionPaymentAttempts => Set<SubscriptionPaymentAttempt>();
 		public DbSet<Rule> Rules => Set<Rule>();
 		public DbSet<Complaint> Complaints => Set<Complaint>();
 		public DbSet<Subscription> Subscriptions => Set<Subscription>();
@@ -23,8 +30,11 @@ namespace EzCondo.BackEndServer.Data
 		public DbSet<Tenant> Tenants => Set<Tenant>();
 		public DbSet<Apartment> Apartments => Set<Apartment>();
 		public DbSet<Invitation> Invitations => Set<Invitation>();
+		public DbSet<SubscriptionInvoice> SubscriptionInvoices => Set<SubscriptionInvoice>();
+		public DbSet<SubscriptionRenewalRequest> SubscriptionRenewalRequests => Set<SubscriptionRenewalRequest>();
 		public DbSet<Invoice> Invoices => Set<Invoice>();
 		public DbSet<InvoiceDetail> InvoiceDetails => Set<InvoiceDetail>();
+		public DbSet<InvoiceEditHistory> InvoiceEditHistories => Set<InvoiceEditHistory>();
 		public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
 		public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
 		public DbSet<Payroll> Payrolls => Set<Payroll>();
@@ -34,7 +44,15 @@ namespace EzCondo.BackEndServer.Data
 		public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
 		public DbSet<UserRole> UserRoles => Set<UserRole>();
 		public DbSet<Service> Services => Set<Service>();
+		public DbSet<ApartmentUtilityReading> ApartmentUtilityReadings => Set<ApartmentUtilityReading>();
+		public DbSet<ApartmentVehicleRegistration> ApartmentVehicleRegistrations => Set<ApartmentVehicleRegistration>();
 		public DbSet<StaffTimeSheet> StaffTimeSheets => Set<StaffTimeSheet>();
+		public DbSet<TenantManagementReport> TenantManagementReports => Set<TenantManagementReport>();
+		public DbSet<InvoicePaymentAllocation> InvoicePaymentAllocations => Set<InvoicePaymentAllocation>();
+
+		public DbSet<TenantManagementReportExpense> TenantManagementReportExpenses => Set<TenantManagementReportExpense>();
+
+		public DbSet<ApartmentPopulationHistory> ApartmentPopulationHistories => Set<ApartmentPopulationHistory>();
 
 		protected override void OnModelCreating(ModelBuilder b)
 		{
@@ -47,6 +65,7 @@ namespace EzCondo.BackEndServer.Data
 			b.HasPostgresExtension("citext");
 
 			b.HasPostgresEnum<SubscriptionInvoiceStatus>(schema: "platform", name: "subscription_invoice_status");
+			b.HasPostgresEnum<SubscriptionRenewalRequestStatus>(schema: "platform", name: "subscription_renewal_request_status");
 			b.HasPostgresEnum<SubscriptionPaymentAttemptStatus>(schema: "platform", name: "subscription_payment_attempt_status");
 			b.HasPostgresEnum<SubscriptionStatusEnum>(schema: "platform", name: "subscription_status_enum");
 			b.HasPostgresEnum<TenantStatusEnum>(schema: "platform", name: "tenant_status_enum");
@@ -58,12 +77,35 @@ namespace EzCondo.BackEndServer.Data
 			b.HasPostgresEnum<PayrollDisbursementStatus>(schema: "tenant", name: "payroll_disbursement_status");
 			b.HasPostgresEnum<PayrollStatusEnum>(schema: "tenant", name: "payroll_status_enum");
 			b.HasPostgresEnum<TenantInvoiceStatus>(schema: "tenant", name: "tenant_invoice_status");
+			b.HasPostgresEnum<UtilityTypeEnum>(schema: "tenant", name: "utility_type_enum");
+			b.HasPostgresEnum<VehicleTypeEnum>(schema: "tenant", name: "vehicle_type_enum");
 			b.HasPostgresEnum<PaymentRequestStatus>(schema: "payment", name: "payment_request_status");
 			b.HasPostgresEnum<PaymentTransactionStatus>(schema: "payment", name: "payment_transaction_status");
 			b.HasPostgresEnum<PayoutBatchStatus>(schema: "payment", name: "payout_batch_status");
 			b.HasPostgresEnum<PayoutItemStatusEnum>(schema: "payment", name: "payout_item_status_enum");
 			b.HasPostgresEnum<ProcessingStatusEnum>(schema: "payment", name: "processing_status_enum");
 			b.HasPostgresEnum<ProviderOwnerScope>(schema: "payment", name: "provider_owner_scope");
+			b.HasPostgresEnum<ApartmentOccupancyStatusEnum>(schema: "tenant", name: "apartment_occupancy_status_enum");
+			b.HasPostgresEnum<ComplaintStatusEnum>(schema: "tenant", name: "complaint_status_enum");
+			b.HasPostgresEnum<StaffStatusEnum>(schema: "identity", name: "staff_status_enum");
+			b.HasPostgresEnum<PayrollDetailStatusEnum>(schema: "tenant", name: "payroll_detail_status_enum");
+			b.HasPostgresEnum<ServiceKindEnum>(schema: "tenant", name: "service_kind_enum");
+			b.HasPostgresEnum<ServiceStatusEnum>(schema: "tenant", name: "service_status_enum");
+			b.HasPostgresEnum<TenantManagementReportStatusEnum>(schema: "tenant", name: "tenant_management_report_status_enum");
+
+			b.HasSequence<long>(
+					"subscription_invoice_no_seq",
+					"platform")
+				.StartsAt(1)
+				.IncrementsBy(1);
+
+			b.HasSequence<long>(
+				"payment_order_code_seq",
+				"payment")
+			.StartsAt(1)
+			.IncrementsBy(1);
+
+			b.HasDefaultSchema("public");
 
 			b.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
 		}

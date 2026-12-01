@@ -17,12 +17,20 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaTenant
 		public Guid RoleId { get; set; }
 		public Guid TenantId { get; set; }
 		public Guid? TargetUserId { get; set; }
-		public InvitationStatusEnum Status { get; set; } = InvitationStatusEnum.Sent;
+		public InvitationStatusEnum Status { get; set; } = InvitationStatusEnum.PendingDelivery;
+		public DateTimeOffset? EmailSentAt { get; set; }
+		public DateTimeOffset? LastEmailAttemptAt { get; set; }
+		public int EmailSendAttemptCount { get; set; }
+		public string? LastEmailErrorCode { get; set; }
 
 		public DateTimeOffset CreatedAt { get; set; }
 		public bool IsDeleted { get; set; }
 		public DateTimeOffset? DeletedAt { get; set; }
 
+		public Guid? ApartmentId { get; set; }
+		public Apartment? Apartment { get; set; }
+		public Guid? ContractId { get; set; }
+		public Contract? Contract { get; set; }
 		public Tenant Tenant { get; set; } = null!;
 		public Role Role { get; set; } = null!;
 		public User User { get; set; } = null!;

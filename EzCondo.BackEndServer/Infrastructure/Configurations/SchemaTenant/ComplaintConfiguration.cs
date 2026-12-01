@@ -1,4 +1,5 @@
 ﻿using EzCondo.BackEndServer.Data.Entities.SchemaTenant;
+using EzCondo.BackEndServer.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -23,6 +24,16 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 				.HasColumnType("text")
 				.IsRequired();
 
+			b.Property(x => x.Status)
+				.HasColumnType("tenant.complaint_status_enum")
+				.HasDefaultValueSql(
+					"'submitted'::tenant.complaint_status_enum")
+				.HasSentinel((object)(ComplaintStatusEnum)(-1))
+				.IsRequired();
+
+			b.Property(x => x.UpdatedAt)
+				.IsConcurrencyToken();
+
 			b.Property(x => x.ResolvedAt)
 				.HasColumnType("timestamptz");
 
@@ -41,6 +52,13 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 				.HasForeignKey(x => x.ReceivedByStaff)
 				.OnDelete(DeleteBehavior.NoAction);
 
+			b.ToTable(t =>
+			{
+				t.HasCheckConstraint(
+					"ck_complaints_resolved_at",
+					"(status <> 'resolved' AND resolved_at IS NULL) " +
+					"OR (status = 'resolved' AND resolved_at IS NOT NULL)");
+			});
 		}
 	}
 }

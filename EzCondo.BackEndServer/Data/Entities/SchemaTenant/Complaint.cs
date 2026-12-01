@@ -9,6 +9,7 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaTenant
 		public Guid Id { get; set; }
 		public string Title { get; set; } = null!;
 		public string Message { get; set; } = null!;
+		public ComplaintStatusEnum Status { get; set; } = ComplaintStatusEnum.Submitted;
 		public DateTimeOffset? ResolvedAt { get; set; }
 
 		public DateTimeOffset CreatedAt { get; set; }

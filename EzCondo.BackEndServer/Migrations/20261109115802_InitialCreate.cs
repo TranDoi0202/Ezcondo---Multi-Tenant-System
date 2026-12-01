@@ -79,7 +79,10 @@ namespace EzCondo.BackEndServer.Migrations
             migrationBuilder.EnsureSchema(
                 name: "identity");
 
-            migrationBuilder.AlterDatabase()
+			migrationBuilder.EnsureSchema(
+	            name: "notification");
+
+			migrationBuilder.AlterDatabase()
                 .Annotation("Npgsql:Enum:identity.user_status_enum", "active,locked,inviting")
                 .Annotation("Npgsql:Enum:payment.payment_request_status", "pending,underpaid,paid,cancelled,expired,failed")
                 .Annotation("Npgsql:Enum:payment.payment_transaction_status", "received,verified,rejected")

@@ -15,6 +15,7 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 				.IsRequired();
 
 			b.Property(x => x.Quantity)
+				.HasPrecision(18, 3)
 				.IsRequired();
 
 			b.Property(x => x.UnitPrice)
@@ -49,7 +50,7 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			{
 				t.HasCheckConstraint("ck_invoice_details_quantity", "quantity > 0");
 				t.HasCheckConstraint("ck_invoice_details_unit_price", "unit_price >= 0");
-				t.HasCheckConstraint("ck_invoice_details_amount", "amount >= 0 AND amount = quantity * unit_price");
+				t.HasCheckConstraint("ck_invoice_details_amount", "amount >= 0 AND amount = round(quantity * unit_price, 2)");
 			});
 		}
 	}

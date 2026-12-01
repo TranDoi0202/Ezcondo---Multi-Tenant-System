@@ -12,6 +12,8 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			ConfigureUuidPrimaryKey(b);
 			ConfigureCreatedAt(b);
 			ConfigureUpdatedAt(b);
+			b.Property(x => x.UpdatedAt)
+				.IsConcurrencyToken();
 			ConfigureIsDeleted(b);
 			ConfigureDeletedAt(b);
 
@@ -37,6 +39,11 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			b.Property(x => x.PaymentDeadlineAt)
 				.HasColumnType("timestamptz")
 				.IsRequired();
+
+			b.HasOne(x => x.StaffPublished)
+				.WithMany()
+				.HasForeignKey(x => x.PublishedByStaff)
+				.OnDelete(DeleteBehavior.NoAction);
 
 			b.Property(x => x.Note)
 				.HasColumnType("text");
@@ -69,6 +76,11 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 
 			b.HasIndex(x => new { x.TenantId, x.InvoiceNo })
 				.IsUnique();
+
+			b.HasIndex(x => new { x.TenantId, x.ApartmentId, x.BillingPeriod })
+				.HasDatabaseName("UX_invoices_active_tenant_apartment_period")
+				.IsUnique()
+				.HasFilter("\"is_deleted\" = false");
 
 			b.HasAlternateKey(x => new { x.TenantId, x.Id });
 		}

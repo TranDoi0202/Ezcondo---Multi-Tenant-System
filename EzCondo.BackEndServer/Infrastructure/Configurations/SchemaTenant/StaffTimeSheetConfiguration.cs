@@ -69,7 +69,7 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			{
 				x.HasCheckConstraint(
 					"CK_tenant_staff_time_sheets_standard_working_day_positive",
-					"standard_working_day >= 0 AND standard_working_day <= 30"
+					"standard_working_day >= 0 AND standard_working_day <= 31"
 					);
 
 				x.HasCheckConstraint(
