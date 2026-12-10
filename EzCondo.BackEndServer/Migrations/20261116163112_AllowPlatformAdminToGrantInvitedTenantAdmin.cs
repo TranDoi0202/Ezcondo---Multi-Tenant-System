@@ -118,7 +118,7 @@ namespace EzCondo.BackEndServer.Migrations
                                               AND invitation.role_id = NEW.role_id
                                               AND invitation.target_user_id = NEW.user_id
                                               AND invitation.created_by = NEW.granted_by_user_id
-                                              AND invitation.status = 'sent'
+                                              AND invitation.status IN ('pending_delivery', 'sent')
                                               AND invitation.accepted_at IS NULL
                                               AND invitation.revoked_at IS NULL
                                               AND invitation.expires_at > CURRENT_TIMESTAMP

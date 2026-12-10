@@ -1,4 +1,5 @@
-﻿using EzCondo.BackEndServer.Data.Entities.SchemaTenant;
+﻿using EzCondo.BackEndServer.Data.Entities.SchemaIdentity;
+using EzCondo.BackEndServer.Data.Entities.SchemaTenant;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -58,7 +59,27 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			b.Property(x => x.TotalBaseSalary)
 				.HasColumnType("numeric(18,2)")
 				.IsRequired();
-			
+
+			b.Property(x => x.SubmittedByManagerId);
+
+			b.Property(x => x.SubmittedAt)
+				.HasColumnType("timestamptz");
+
+			b.Property(x => x.ApprovedByOwnerId);
+
+			b.Property(x => x.ApprovedAt)
+				.HasColumnType("timestamptz");
+
+			b.HasOne<User>()
+				.WithMany()
+				.HasForeignKey(x => x.SubmittedByManagerId)
+				.OnDelete(DeleteBehavior.NoAction);
+
+			b.HasOne<User>()
+				.WithMany()
+				.HasForeignKey(x => x.ApprovedByOwnerId)
+				.OnDelete(DeleteBehavior.NoAction);
+
 			b.Property(x => x.TotalAdditionalWorkingDayAmount)
 				.HasColumnType("numeric(18,2)")
 				.IsRequired();

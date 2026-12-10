@@ -8,7 +8,9 @@ namespace EzCondo.BackEndServer.Controllers
 {
 	[ApiController]
 	public sealed class TenantPayrollController(
-		IPayrollPeriodService payrollPeriodService)
+		IPayrollPeriodService payrollPeriodService,
+		IStaffPayrollQueryService staffPayrollQueryService,
+		IStaffPayrollConfirmationService staffPayrollConfirmationService)
 		: ControllerBase
 	{
 		[HttpPost]
@@ -413,6 +415,415 @@ namespace EzCondo.BackEndServer.Controllers
 						statusCode: 500,
 						title: "payroll_draft_publish_failed",
 						detail: "Không thể phát hành bảng lương nháp.")
+			};
+		}
+
+		[HttpPost("api/tenant/payrolls/{payrollId:guid}/approve")]
+		[Authorize(Policy = AuthPolicies.TenantPayrollApprove)]
+		public async Task<ActionResult<PayrollApprovedResponse>> Approve(
+			Guid payrollId,
+			[FromBody] ApprovePayrollRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await payrollPeriodService.ApproveAsync(
+				payrollId,
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				PayrollApproveFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = 400,
+						Title = "invalid_payroll_approve_request",
+						Detail = "Dữ liệu phê duyệt bảng lương không hợp lệ."
+					}),
+
+				PayrollApproveFailure.InvalidIdentity =>
+					Forbid(),
+
+				PayrollApproveFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				PayrollApproveFailure.PayrollNotFound =>
+					NotFound(new ProblemDetails
+					{
+						Status = 404,
+						Title = "payroll_not_found",
+						Detail = "Không tìm thấy kỳ lương."
+					}),
+
+				PayrollApproveFailure.PayrollAlreadyApproved =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "payroll_already_approved",
+						Detail = "Kỳ lương đã được Chủ chung cư phê duyệt."
+					}),
+
+				PayrollApproveFailure.PayrollNotPendingApproval =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "payroll_not_pending_approval",
+						Detail =
+							"Chỉ kỳ lương đang chờ Chủ chung cư phê duyệt " +
+							"mới được phê duyệt."
+					}),
+
+				PayrollApproveFailure.DetailsNotSubmittedForApproval =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "payroll_details_not_submitted",
+						Detail =
+							"Tất cả bảng lương nhân viên phải ở trạng thái " +
+							"đã trình Chủ chung cư phê duyệt."
+					}),
+
+				PayrollApproveFailure.ManagerRecipientNotFound =>
+					UnprocessableEntity(new ProblemDetails
+					{
+						Status = 422,
+						Title = "manager_recipient_not_found",
+						Detail =
+							"Không tìm thấy Quản lý nhận thông báo phê duyệt."
+					}),
+
+				PayrollApproveFailure.VersionConflict =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "payroll_version_conflict",
+						Detail =
+							"Kỳ lương đã thay đổi. Vui lòng tải lại dữ liệu."
+					}),
+
+				PayrollApproveFailure.PersistenceFailure =>
+					Problem(
+						statusCode: 500,
+						title: "payroll_approval_failed",
+						detail: "Không thể phê duyệt kỳ lương."),
+
+				_ =>
+					Problem(
+						statusCode: 500,
+						title: "payroll_approval_failed",
+						detail: "Không thể phê duyệt kỳ lương.")
+			};
+		}
+
+		[HttpGet("api/tenant/payroll-entries/me")]
+		[Authorize(Policy = AuthPolicies.TenantOwnPayrollRead)]
+		[ProducesResponseType<OwnPayrollListResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+		public async Task<ActionResult<OwnPayrollListResponse>> GetOwnList(
+			[FromQuery] GetOwnPayrollListRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await staffPayrollQueryService.GetOwnListAsync(
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				StaffPayrollListFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = StatusCodes.Status400BadRequest,
+						Title = "invalid_own_payroll_query",
+						Detail = "Tham số phân trang hoặc năm tra cứu không hợp lệ."
+					}),
+
+				StaffPayrollListFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				StaffPayrollListFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = StatusCodes.Status409Conflict,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				StaffPayrollListFailure.PersistenceFailure =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "own_payroll_list_failed",
+						detail: "Không thể tải danh sách bảng lương cá nhân."),
+
+				_ =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "own_payroll_list_failed",
+						detail: "Không thể tải danh sách bảng lương cá nhân.")
+			};
+		}
+
+		[HttpGet("api/tenant/payroll-entries/me/{payrollDetailId:guid}")]
+		[Authorize(Policy = AuthPolicies.TenantOwnPayrollRead)]
+		[ProducesResponseType<OwnPayrollDetailResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+		public async Task<ActionResult<OwnPayrollDetailResponse>> GetOwnDetail(
+			Guid payrollDetailId,
+			CancellationToken cancellationToken)
+		{
+			var result = await staffPayrollQueryService.GetOwnDetailAsync(
+				payrollDetailId,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				StaffPayrollDetailFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = StatusCodes.Status400BadRequest,
+						Title = "invalid_own_payroll_detail_id",
+						Detail = "Mã phiếu lương không hợp lệ."
+					}),
+
+				StaffPayrollDetailFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				StaffPayrollDetailFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = StatusCodes.Status409Conflict,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				StaffPayrollDetailFailure.NotFound =>
+					NotFound(new ProblemDetails
+					{
+						Status = StatusCodes.Status404NotFound,
+						Title = "own_payroll_detail_not_found",
+						Detail = "Không tìm thấy phiếu lương."
+					}),
+
+				_ =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "own_payroll_detail_failed",
+						detail: "Không thể tải chi tiết phiếu lương.")
+			};
+		}
+
+		[HttpPost("api/tenant/payroll-entries/me/{payrollDetailId:guid}/confirm")]
+		[Authorize(Policy = AuthPolicies.TenantOwnPayrollConfirm)]
+		[ProducesResponseType<PayrollDetailConfirmedResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+		public async Task<ActionResult<PayrollDetailConfirmedResponse>> ConfirmOwnPayroll(
+			Guid payrollDetailId,
+			[FromBody] ConfirmOwnPayrollRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await staffPayrollConfirmationService.ConfirmOwnAsync(
+				payrollDetailId,
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				StaffPayrollConfirmationFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = StatusCodes.Status400BadRequest,
+						Title = "invalid_payroll_confirmation_request",
+						Detail = "Phiên bản bảng lương không hợp lệ."
+					}),
+
+				StaffPayrollConfirmationFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				StaffPayrollConfirmationFailure.Forbidden =>
+					Forbid(),
+
+				StaffPayrollConfirmationFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = StatusCodes.Status409Conflict,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				StaffPayrollConfirmationFailure.NotFound =>
+					NotFound(new ProblemDetails
+					{
+						Status = StatusCodes.Status404NotFound,
+						Title = "own_payroll_detail_not_found",
+						Detail = "Không tìm thấy phiếu lương của bạn."
+					}),
+
+				StaffPayrollConfirmationFailure.NotReviewable =>
+					Conflict(new ProblemDetails
+					{
+						Status = StatusCodes.Status409Conflict,
+						Title = "payroll_detail_not_reviewable",
+						Detail = "Phiếu lương không còn ở trạng thái chờ xác nhận."
+					}),
+
+				StaffPayrollConfirmationFailure.VersionConflict =>
+					Conflict(new ProblemDetails
+					{
+						Status = StatusCodes.Status409Conflict,
+						Title = "payroll_version_conflict",
+						Detail = "Bảng lương đã thay đổi. Vui lòng tải lại dữ liệu."
+					}),
+
+				StaffPayrollConfirmationFailure.PersistenceFailure =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "payroll_confirmation_failed",
+						detail: "Không thể lưu xác nhận bảng lương."),
+
+				_ => Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "payroll_confirmation_failed",
+					detail: "Không thể xác nhận bảng lương.")
+			};
+		}
+
+		[HttpGet("api/tenant/payrollsList")]
+		[Authorize(Policy = AuthPolicies.TenantPayrollRead)]
+		public async Task<ActionResult<PayrollListResponse>> List(
+			[FromQuery] GetPayrollListRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await payrollPeriodService.ListAsync(
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				PayrollReadFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = 400,
+						Title = "invalid_payroll_query",
+						Detail = "Tham số truy vấn kỳ lương không hợp lệ."
+					}),
+
+				PayrollReadFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				PayrollReadFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				PayrollReadFailure.PersistenceFailure =>
+					Problem(
+						statusCode: 500,
+						title: "payroll_list_failed",
+						detail: "Không thể tải danh sách kỳ lương."),
+
+				_ => Problem(
+					statusCode: 500,
+					title: "payroll_list_failed",
+					detail: "Không thể tải danh sách kỳ lương.")
+			};
+		}
+
+		[HttpGet("api/tenant/payrollsDetail/{payrollId:guid}")]
+		[Authorize(Policy = AuthPolicies.TenantPayrollRead)]
+		public async Task<ActionResult<PayrollReadResponse>> Get(
+			Guid payrollId,
+			CancellationToken cancellationToken)
+		{
+			var result = await payrollPeriodService.GetAsync(
+				payrollId,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				PayrollReadFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Status = 400,
+						Title = "invalid_payroll_id",
+						Detail = "Mã kỳ lương không hợp lệ."
+					}),
+
+				PayrollReadFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				PayrollReadFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				PayrollReadFailure.PayrollNotFound =>
+					NotFound(new ProblemDetails
+					{
+						Status = 404,
+						Title = "payroll_not_found",
+						Detail = "Không tìm thấy kỳ lương."
+					}),
+
+				PayrollReadFailure.PersistenceFailure =>
+					Problem(
+						statusCode: 500,
+						title: "payroll_read_failed",
+						detail: "Không thể đọc kỳ lương."),
+
+				_ => Problem(
+					statusCode: 500,
+					title: "payroll_read_failed",
+					detail: "Không thể đọc kỳ lương.")
 			};
 		}
 	}

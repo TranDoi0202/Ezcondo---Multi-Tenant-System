@@ -391,11 +391,6 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 			}
 		}
 
-		public Task<CreateTenantManagementReportResult> GetAsync(Guid reportId, CancellationToken cancellationToken = default)
-		{
-			throw new NotImplementedException();
-		}
-
 		public async Task<SubmitTenantManagementReportResult> SubmitAsync(
 			Guid reportId, 
 			CancellationToken cancellationToken = default)
@@ -604,6 +599,469 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 			}
 		}
 
+		public async Task<ListTenantManagementReportResult> ListAsync(
+			GetTenantManagementReportListRequest request, 
+			CancellationToken cancellationToken = default)
+		{
+			const int maxPageNumber = 100_000;
+			const int maxPageSize = 100;
+
+			if(request.PageNumber < 1 ||
+				request.PageNumber > maxPageNumber ||
+				request.PageSize < 1 ||
+				request.PageSize > maxPageSize)
+			{
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.InvalidRequest);
+			}
+
+			if(request.Year is < 2000 or > 2100 ||
+				request.Quarter is < 1 or > 4)
+			{
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.InvalidRequest);
+			}
+
+			CurrentIdentity identity;
+
+			try
+			{
+				identity = currentIdentityContext.GetRequired();
+			}
+			catch(UnauthorizedAccessException ex)
+			{
+				logger.LogWarning(
+					ex,
+					"Không xác định được danh tính khi xem danh sách báo cáo.");
+
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			if(identity.Scope != RoleScopeEnum.Tenant ||
+				identity.TenantId is null)
+			{
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			var tenantId = identity.TenantId.Value;
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(x =>
+					x.Id == tenantId &&
+					(
+						x.Status == TenantStatusEnum.Trial ||
+						x.Status == TenantStatusEnum.Active),
+					cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.TenantNotOperational);
+			}
+
+			try
+			{
+				var query = dbcontext.TenantManagementReports
+					.AsNoTracking()
+					.Where(x =>
+						x.TenantId == tenantId &&
+						(
+							x.Status != TenantManagementReportStatusEnum.Draft ||
+							x.CreatedByManagerId == identity.UserId
+						));
+
+				if (request.Year.HasValue)
+				{
+					query = query.Where(x =>
+							x.Year == request.Year.Value);
+				}
+
+				if (request.Quarter.HasValue)
+				{
+					query = query.Where(x =>
+						x.Quarter == request.Quarter.Value);
+				}
+
+				var totalCount = await query.CountAsync(cancellationToken);
+
+				var totalPages = totalCount == 0
+					? 0
+					: (int)Math.Ceiling(totalCount / (double)request.PageSize);
+
+				if(totalCount == 0 ||
+					request.PageNumber > totalPages)
+				{
+					return ListTenantManagementReportResult.Success(
+						new TenantManagementReportListResponse(
+							request.PageNumber,
+							request.PageSize,
+							totalCount,
+							totalPages,
+							Array.Empty<TenantManagementReportSummaryResponse>()));
+				}
+
+				var skip = (request.PageNumber - 1) * request.PageSize;
+
+				var rows = await query
+					.OrderByDescending(x => x.Year)
+					.ThenByDescending(x => x.Quarter)
+					.Skip(skip)
+					.Take(request.PageSize)
+					.Select(x => new ReportSummaryRow(
+						x.Id,
+						x.Year,
+						x.Quarter,
+						x.PeriodFrom,
+						x.PeriodTo,
+						x.Status,
+						x.AsOf,
+						x.SubmittedAt,
+						x.CollectedAmount,
+						x.ProfitAmount,
+						x.WorkingStaffCount,
+						x.ActiveResidentAccountCount,
+						x.IsFinanceDataComplete,
+						x.IsPopulationDataComplete,
+						x.ResignedStaffCount,
+						x.ManualResignedStaffCount,
+						x.ActualResidentCount,
+						x.ManualActualResidentCount,
+						x.MissingDataNote))
+					.ToListAsync(cancellationToken);
+
+				var items = rows
+					.Select(x => new TenantManagementReportSummaryResponse(
+						x.Id,
+						x.Year,
+						x.Quarter,
+						x.PeriodFrom,
+						x.PeriodTo,
+						x.Status.ToString(),
+						x.AsOf,
+						x.SubmittedAt,
+						x.CollectedAmount,
+						x.ProfitAmount,
+						x.WorkingStaffCount,
+						x.ActiveResidentAccountCount,
+						IsPartial(x),
+						x.MissingDataNote))
+					.ToArray();
+
+				return ListTenantManagementReportResult.Success(
+					new TenantManagementReportListResponse(
+						request.PageNumber,
+						request.PageSize,
+						totalCount,
+						totalPages,
+						items));
+			}
+			catch(DbException ex)
+			{
+				logger.LogError(
+					ex,
+					"Lỗi cơ sở dữ liệu khi xem danh sách báo cáo chung cư {TenantId}.",
+					tenantId);
+
+				return ListTenantManagementReportResult.Failed(
+					ListTenantManagementReportFailure.PersistenceFailure);
+			}
+		}
+
+		public async Task<GetTenantManagementReportResult> GetAsync(
+			Guid reportId, 
+			CancellationToken cancellationToken)
+		{
+			CurrentIdentity identity;
+
+			try
+			{
+				identity = currentIdentityContext.GetRequired();
+			}
+			catch(UnauthorizedAccessException ex)
+			{
+				logger.LogWarning(
+					ex,
+					"Không xác định được danh tính khi xem báo cáo {ReportId}.",
+					reportId);
+
+				return GetTenantManagementReportResult.Failed(
+					GetTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			if(identity.Scope != RoleScopeEnum.Tenant ||
+				identity.TenantId is null)
+			{
+				return GetTenantManagementReportResult.Failed(
+					GetTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			var tenantId = identity.TenantId.Value;
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(x =>
+					x.Id == tenantId &&
+					(
+						x.Status == TenantStatusEnum.Trial ||
+						x.Status == TenantStatusEnum.Active
+					),
+				cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return GetTenantManagementReportResult.Failed(
+					GetTenantManagementReportFailure.TenantNotOperational);
+			}
+
+			try
+			{
+				var report = await dbcontext.TenantManagementReports
+					.AsNoTracking()
+					.Include(x => x.Expenses)
+					.SingleOrDefaultAsync(x =>
+						x.Id == reportId &&
+						x.TenantId == tenantId &&
+						(
+							x.Status != TenantManagementReportStatusEnum.Draft ||
+							x.CreatedByManagerId == identity.UserId
+						),
+					cancellationToken);
+
+				if(report is null)
+				{
+					return GetTenantManagementReportResult.Failed(
+						GetTenantManagementReportFailure.ReportNotFound);
+				}
+
+				return GetTenantManagementReportResult.Success(
+					ToResponse(report));
+			}
+			catch(DbException ex)
+			{
+				logger.LogError(
+					ex,
+					"Lỗi cơ sở dữ liệu khi xem báo cáo {ReportId}.",
+					reportId);
+
+				return GetTenantManagementReportResult.Failed(
+					GetTenantManagementReportFailure.PersistenceFailure);
+			}
+		}
+
+		public async Task<ApproveTenantManagementReportResult> ApproveAsync(
+			Guid reportId, 
+			CancellationToken cancellationToken = default)
+		{
+			CurrentIdentity identity;
+
+			try
+			{
+				identity = currentIdentityContext.GetRequired();
+			}
+			catch(UnauthorizedAccessException ex)
+			{
+				logger.LogWarning(
+					ex,
+					"Không xác định được danh tính khi duyệt báo cao {ReportId}.",
+					reportId);
+
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			if(identity.Scope != RoleScopeEnum.Tenant ||
+				identity.TenantId is null)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			var tenantId = identity.TenantId.Value;
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(x =>
+					x.Id == tenantId &&
+					(
+						x.Status == TenantStatusEnum.Trial ||
+						x.Status == TenantStatusEnum.Active
+					),
+					cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.TenantNotOperational);
+			}
+
+			var isTenantAdmin = await dbcontext.Users
+				.AsNoTracking()
+				.Where(x =>
+					x.Id == identity.UserId &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted &&
+					x.Status == UserStatusEnum.Active)
+				.AnyAsync(x => dbcontext.UserRoles.Any(r =>
+					r.UserId == x.Id &&
+					r.TenantId == tenantId &&
+					r.Scope == RoleScopeEnum.Tenant &&
+					r.RevokedAt == null &&
+					!r.Role.IsDeleted &&
+					r.Role.Scope == RoleScopeEnum.Tenant &&
+					r.Role.TenantId == tenantId &&
+					r.Role.Code == DbInitializer.TenantAdminRoleCode),
+				cancellationToken);
+
+			if (!isTenantAdmin)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.InvalidIdentity);
+			}
+
+			var report = await dbcontext.TenantManagementReports
+				.SingleOrDefaultAsync(x =>
+					x.Id == reportId &&
+					x.TenantId == tenantId,
+				cancellationToken);
+
+			if(report is null)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ReportNotFound);
+			}
+
+			if(report.Status == TenantManagementReportStatusEnum.Approved)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ReportAlreadyApproved);
+			}
+
+			if(report.Status != TenantManagementReportStatusEnum.Submitted)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ReportNotSubmitted);
+			}
+
+			if(report.SubmittedByManagerId is null)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ManagerRecipientNotFound);
+			}
+
+			var managerExists = await dbcontext.Users
+				.AsNoTracking()
+				.AnyAsync(x =>
+					x.Id == report.SubmittedByManagerId.Value &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted,
+				cancellationToken);
+
+			if (!managerExists)
+			{
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ManagerRecipientNotFound);
+			}
+
+			var approvedAt = DateTimeOffset.UtcNow;
+
+			await using var transaction =
+				await dbcontext.Database.BeginTransactionAsync(cancellationToken);
+
+			try
+			{
+				report.Status = TenantManagementReportStatusEnum.Approved;
+
+				report.ApprovedByOwnerId = identity.UserId;
+
+				report.ApprovedAt = approvedAt;
+
+				report.UpdatedAt = approvedAt;
+
+				var payload = JsonSerializer.SerializeToDocument(
+					new
+					{
+						ReportId = report.Id,
+						TenantId = tenantId,
+						Year = report.Year,
+						Quarter = report.Quarter,
+						ApprovedByOwnerId = identity.UserId,
+						ApprovedAt = approvedAt
+					});
+
+				notificationService.Add(
+					new Notification
+					{
+						Id = Guid.NewGuid(),
+						TenantId = tenantId,
+						RecipientUserId = report.SubmittedByManagerId.Value,
+						ActorUserId = identity.UserId,
+						Scope = NotificationScope.Tenant,
+						Type = NotificationTypes.ManagementReportApproved,
+						Title = "Báo cáo đã được Chủ chung cư duyệt.",
+						Body = $"Báo cáo kỳ {report.Quarter}/{report.Year} " +
+								$"đã được Chủ chung cư duyệt.",
+						PayloadJson = payload,
+						ReferenceType = "tenant_management_report",
+						ReferenceId = report.Id,
+						IdempotencyKey = $"management-report:{report.Id}:" +
+										$"approved:{report.SubmittedByManagerId.Value}",
+						CreatedAt = approvedAt
+					});
+
+				await dbcontext.SaveChangesAsync(cancellationToken);
+
+				await transaction.CommitAsync(cancellationToken);
+
+				return ApproveTenantManagementReportResult.Success(
+					new ApproveTenantManagementReportResponse(
+						report.Id,
+						report.TenantId,
+						report.Year,
+						report.Quarter,
+						report.Status.ToString(),
+						identity.UserId,
+						approvedAt,
+						true));
+			}
+			catch(DbUpdateConcurrencyException ex)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+
+				logger.LogWarning(
+					ex,
+					"Xung đột khi duyệt báo cáo {ReportId}.",
+					reportId);
+
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.ConcurrencyConflict);
+			}
+			catch(DbUpdateException ex)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+
+				logger.LogWarning(
+					ex,
+					"Không thể lưu trạng thái duyệt báo cáo {ReportId}.",
+					reportId);
+
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.PersistenceFailure);
+			}
+			catch(DbException ex)
+			{
+				logger.LogError(
+					ex,
+					"Lỗi cơ sở dữ liệu khi duyệt báo cáo {ReportId}.",
+					reportId);
+
+				return ApproveTenantManagementReportResult.Failed(
+					ApproveTenantManagementReportFailure.PersistenceFailure);
+			}
+		}
+
 		private async Task<StaffSnapshot> CalculateStaffAsync(
 			Guid tenantId, 
 			DateOnly from,
@@ -809,8 +1267,8 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 				.Where(x =>
 					x.TenantId == tenantId &&
 					!x.IsDeleted &&
-					x.OccupancyStatus ==
-						ApartmentOccupancyStatusEnum.Occupied)
+					(x.OccupancyStatus == ApartmentOccupancyStatusEnum.Contracted ||
+					 x.OccupancyStatus == ApartmentOccupancyStatusEnum.ResidentAssigned))
 				.Select(x => x.Id)
 				.ToListAsync(cancellationToken);
 
@@ -894,6 +1352,20 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 				: string.Join("; ", missing);
 		}
 
+		private static bool IsPartial(
+			ReportSummaryRow report)
+		{
+			return 
+				!report.IsFinanceDataComplete ||
+				!report.IsPopulationDataComplete ||
+
+				(!report.ResignedStaffCount.HasValue &&
+				!report.ManualResignedStaffCount.HasValue) ||
+
+				(!report.ActualResidentCount.HasValue &&
+				!report.ManualActualResidentCount.HasValue);
+		}
+
 		private static TenantManagementReportResponse ToResponse(
 			TenantManagementReport report)
 		{
@@ -949,6 +1421,27 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 				report.UpdatedAt,
 				report.SubmittedAt);
 		}
+
+		private sealed record ReportSummaryRow(
+			Guid Id,
+			int Year,
+			int Quarter,
+			DateOnly PeriodFrom,
+			DateOnly PeriodTo,
+			TenantManagementReportStatusEnum Status,
+			DateTimeOffset AsOf,
+			DateTimeOffset? SubmittedAt,
+			decimal? CollectedAmount,
+			decimal? ProfitAmount,
+			int WorkingStaffCount,
+			int ActiveResidentAccountCount,
+			bool IsFinanceDataComplete,
+			bool IsPopulationDataComplete,
+			int? ResignedStaffCount,
+			int? ManualResignedStaffCount,
+			int? ActualResidentCount,
+			int? ManualActualResidentCount,
+			string? MissingDataNote);
 
 		private sealed record StaffSnapshot(
 			int WorkingStaffCount,

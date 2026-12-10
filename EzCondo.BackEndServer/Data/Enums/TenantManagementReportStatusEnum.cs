@@ -8,6 +8,9 @@ namespace EzCondo.BackEndServer.Data.Enums
 		Draft,
 
 		[PgName("submitted")]
-		Submitted
+		Submitted,
+
+		[PgName("approved")]
+		Approved
 	}
 }

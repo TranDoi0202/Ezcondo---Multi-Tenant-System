@@ -17,7 +17,15 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 			Guid reportId,
 			CancellationToken cancellationToken = default);
 
-		Task<CreateTenantManagementReportResult> GetAsync(
+		Task<GetTenantManagementReportResult> GetAsync(
+			Guid reportId,
+			CancellationToken cancellationToken = default);
+
+		Task<ListTenantManagementReportResult> ListAsync(
+			GetTenantManagementReportListRequest request,
+			CancellationToken cancellationToken = default);
+
+		Task<ApproveTenantManagementReportResult> ApproveAsync(
 			Guid reportId,
 			CancellationToken cancellationToken = default);
 	}

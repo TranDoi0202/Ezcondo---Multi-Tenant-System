@@ -10,24 +10,80 @@ namespace EzCondo.BackEndServer.Controllers
 	[Authorize(Policy =AuthPolicies.TenantScope)]
 	[Route("api/tenant/apartments")]
 	public sealed class TenantApartmentsController(
-		IApartmentQueryService apartmentQueryService,
+		IApartmentCreateService apartmentCreateService,
+		IApartmentListService apartmentListService,
 		IApartmentUpdateService apartmentUpdateService,
 		IApartmentStatusService apartmentStatusService)
 		: ControllerBase
 	{
-		[HttpGet]
-		[Authorize(Policy = AuthPolicies.TenantApartmentRead)]
-		[ProducesResponseType<ApartmentSearchResponse>(StatusCodes.Status200OK)]
+		[HttpPost]
+		[Authorize(Policy = AuthPolicies.TenantApartmentCreate)]
+		[ProducesResponseType<ApartmentCreateResponse>(StatusCodes.Status201Created)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-		public async Task<ActionResult<ApartmentSearchResponse>> Search(
-			[FromQuery] SearchApartmentsRequest request,
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+		public async Task<ActionResult<ApartmentCreateResponse>> Create(
+			[FromBody] CreateApartmentRequest request,
 			CancellationToken cancellationToken)
 		{
-			var result = await apartmentQueryService.SearchAsync(
+			var result = await apartmentCreateService.CreateAsync(
 				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return StatusCode(
+					StatusCodes.Status201Created,
+					result.Value);
+			}
+
+			return result.Failure switch
+			{
+				CreateApartmentFailure.InvalidIdentity =>
+					Unauthorized(CreateProblem(
+						401,
+						"invalid_tenant_identity",
+						"Không xác định được tài khoản hoặc tenant.")),
+
+				CreateApartmentFailure.TenantNotOperational or
+				CreateApartmentFailure.DuplicateApartmentNumber =>
+					Conflict(CreateProblem(
+						409,
+						result.Failure ==
+							CreateApartmentFailure.DuplicateApartmentNumber
+								? "duplicate_apartment_number"
+								: "tenant_not_operational",
+						result.Failure ==
+							CreateApartmentFailure.DuplicateApartmentNumber
+								? "Số căn hộ đã tồn tại trong chung cư."
+								: "Chung cư hiện không được phép tạo căn hộ.")),
+
+				CreateApartmentFailure.InvalidRequest =>
+					BadRequest(CreateProblem(
+						400,
+						"invalid_apartment_request",
+						"Thông tin căn hộ không hợp lệ.")),
+
+				_ => Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "create_apartment_failed",
+					detail: "Không thể tạo căn hộ.")
+			};
+		}
+
+		[HttpGet]
+		[Authorize(Policy = AuthPolicies.TenantApartmentRead)]
+		[ProducesResponseType<ApartmentListResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+		public async Task<ActionResult<ApartmentListResponse>> GetList(
+			CancellationToken cancellationToken)
+		{
+			var result = await apartmentListService.GetListAsync(
 				cancellationToken);
 
 			if (result.IsSuccess)
@@ -37,22 +93,22 @@ namespace EzCondo.BackEndServer.Controllers
 
 			return result.Failure switch
 			{
-				SearchApartmentsFailure.InvalidIdentity =>
+				GetApartmentListFailure.InvalidIdentity =>
 					Unauthorized(CreateProblem(
 						401,
 						"invalid_tenant_identity",
 						"Không xác định được tài khoản hoặc tenant.")),
 
-				SearchApartmentsFailure.TenantNotOperational =>
+				GetApartmentListFailure.TenantNotOperational =>
 					Conflict(CreateProblem(
 						409,
 						"tenant_not_operational",
-						"Tenant hiện không được phép tra cứu căn hộ.")),
+						"Tenant hiện không được phép xem danh sách căn hộ.")),
 
 				_ => Problem(
-					statusCode: 500,
-					title: "search_apartment_failed",
-					detail: "Không thể tra cứu thông tin căn hộ.")
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "get_apartment_list_failed",
+					detail: "Không thể lấy danh sách căn hộ.")
 			};
 		}
 
@@ -154,7 +210,7 @@ namespace EzCondo.BackEndServer.Controllers
 					NotFound(),
 
 				UpdateApartmentStatusFailure.ApartmentHasResident or
-				UpdateApartmentStatusFailure.OccupiedMustBeSetByContract =>
+				UpdateApartmentStatusFailure.ContractedOrResidentAssignedMustBeSetByWorkflow =>
 				Conflict(),
 
 				UpdateApartmentStatusFailure.ConcurrencyConflict =>

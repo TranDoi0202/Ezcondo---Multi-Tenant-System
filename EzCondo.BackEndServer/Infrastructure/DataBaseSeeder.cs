@@ -77,9 +77,18 @@ namespace EzCondo.BackEndServer.Infrastructure
 		{
 			var email = account.Email.Trim();
 
-			var user = await userManager.FindByEmailAsync(email);
+			var normalizedEmail =
+				userManager.NormalizeEmail(email)
+				?? email.ToUpperInvariant();
 
-			if(user is null)
+			var user = await dbcontext.Users
+				.SingleOrDefaultAsync(
+					x =>
+						x.TenantId == null &&
+						x.NormalizedEmail == normalizedEmail,
+					cancellationToken);
+
+			if (user is null)
 			{
 				user = new User
 				{

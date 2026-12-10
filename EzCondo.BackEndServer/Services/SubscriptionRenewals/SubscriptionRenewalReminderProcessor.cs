@@ -3,9 +3,14 @@ using EzCondo.BackEndServer.Data.Entities.SchemaPlatform;
 using EzCondo.BackEndServer.Data.Enums;
 using EzCondo.BackEndServer.Infrastructure.Subscriptions.Options;
 using EzCondo.BackEndServer.Infrastructure.Subscriptions;
+using EzCondo.BackEndServer.Infrastructure.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
+
+using EzCondo.BackEndServer.Data.Entities.SchemaNotification;
+using System.Globalization;
+using System.Text.Json;
 
 namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 {
@@ -19,6 +24,9 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 	{
 		private const string RenewalPeriodUniqueIndex = 
 			"ux_subscription_renewal_requests_period";
+
+		private const string NotificationTenantIdempotencyIndex =
+			"ux_notifications_tenant_idempotency";
 
 		private static readonly TimeSpan VietnamUtcOffset = TimeSpan.FromHours(7);
 
@@ -132,6 +140,7 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 					new RenewalCandidate(
 						subscription.SubscriptionId,
 						subscription.TenantId,
+						subscription.SubscriptionStatus,
 						subscription.EndsAt,
 						subscription.TenantCode));
 			}
@@ -180,23 +189,12 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 			var alreadyExistsCount =
 				eligibleSubscriptions.Count - candidatesToCreate.Count;
 
-			if(candidatesToCreate.Count == 0)
-			{
-				return new(
-					potentialSubscriptions.Count,
-					eligibleSubscriptions.Count,
-					0,
-					alreadyExistsCount,
-					skippedStateCount,
-					0);
-			}
-
-			var candidateTenantIds = candidatesToCreate
+			var candidateTenantIds = eligibleSubscriptions
 				.Select(x => x.TenantId)
 				.Distinct()
 				.ToArray();
 
-			var tenantsWithActiveAdminIds =
+			var activeTenantAdminRecipients =
 				await dbcontext.UserRoles
 					.AsNoTracking()
 					.Where(x =>
@@ -204,21 +202,33 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 						x.TenantId.HasValue &&
 						candidateTenantIds.Contains(x.TenantId.Value) &&
 						x.RevokedAt == null &&
+						x.Role.Scope == RoleScopeEnum.Tenant &&
 						!x.Role.IsDeleted &&
 						x.Role.Code == DbInitializer.TenantAdminRoleCode &&
 						x.Role.TenantId == x.TenantId &&
 						!x.User.IsDeleted &&
 						x.User.Status == UserStatusEnum.Active &&
+						x.User.EmailConfirmed &&
 						x.User.TenantId == x.TenantId)
-					.Select(x => x.TenantId!.Value)
+					.Select(x => new
+					{
+						TenantId = x.TenantId!.Value,
+						UserId = x.UserId
+					})
 					.Distinct()
 					.ToListAsync(cancellationToken);
 
-			var tenantsWithActiveAdmin = tenantsWithActiveAdminIds.ToHashSet();
+			var recipientsByTenant = activeTenantAdminRecipients
+				.GroupBy(x => x.TenantId)
+				.ToDictionary(
+					x => x.Key,
+					x => x.Select(y => y.UserId).ToArray());
 
 			var createdCount = 0;
 
 			var missingTenantAdminCount = 0;
+
+			var notificationCreatedCount = 0;
 
 			foreach(var candidate in candidatesToCreate)
 			{
@@ -232,25 +242,53 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 					CreatedAt = now
 				};
 
+				var recipientIds = recipientsByTenant.TryGetValue(
+					candidate.TenantId,
+					out var recipients)
+					? recipients
+					: Array.Empty<Guid>();
+
+				var notifications = recipientIds
+					.Select(recipientId =>
+						CreateRenewalNotification(
+							renewalRequest,
+							candidate.SubscriptionStatus,
+							candidate.TenantCode,
+							recipientId,
+							now))
+					.ToArray();
+
+				await using var transaction = await dbcontext.Database
+					.BeginTransactionAsync(cancellationToken);
+
 				dbcontext.SubscriptionRenewalRequests.Add(renewalRequest);
+				dbcontext.Notifications.AddRange(notifications);
 
 				try
 				{
 					await dbcontext.SaveChangesAsync(cancellationToken);
+					await transaction.CommitAsync(cancellationToken);
 
 					createdCount++;
+					notificationCreatedCount += notifications.Length;
 				}
 				catch(DbUpdateException exception)
 					when (IsDuplicatePeriod(exception))
 				{
+					await transaction.RollbackAsync(cancellationToken);
 					dbcontext.Entry(renewalRequest).State = EntityState.Detached;
+
+					foreach(var notification in notifications)
+					{
+						dbcontext.Entry(notification).State = EntityState.Detached;
+					}
 
 					alreadyExistsCount++;
 
 					continue;
 				}
 
-				if (!tenantsWithActiveAdmin.Contains(candidate.TenantId))
+				if (notifications.Length == 0)
 				{
 					missingTenantAdminCount++;
 
@@ -261,6 +299,18 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 						candidate.TenantCode);
 				}
 			}
+
+			// Bù lại notification cho các renewal request đã được tạo ở lần chạy
+			// trước nhưng lúc đó tenant chưa có Tenant Admin hoạt động.
+			notificationCreatedCount += await EnsurePendingRenewalNotificationsAsync(
+				candidateTenantIds,
+				recipientsByTenant,
+				now,
+				cancellationToken);
+
+			logger.LogInformation(
+				"Đã tạo {NotificationCount} thông báo gia hạn trong lần chạy worker.",
+				notificationCreatedCount);
 
 			return new(
 				potentialSubscriptions.Count,
@@ -280,9 +330,185 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 			};
 		}
 
+		private async Task<int> EnsurePendingRenewalNotificationsAsync(
+			IReadOnlyCollection<Guid> tenantIds,
+			IReadOnlyDictionary<Guid, Guid[]> recipientsByTenant,
+			DateTimeOffset now,
+			CancellationToken cancellationToken)
+		{
+			if(tenantIds.Count == 0 || recipientsByTenant.Count == 0)
+			{
+				return 0;
+			}
+
+			var pendingRenewals = await dbcontext.SubscriptionRenewalRequests
+				.AsNoTracking()
+				.Where(x =>
+					tenantIds.Contains(x.TenantId) &&
+					x.Status == SubscriptionRenewalRequestStatus.AwaitingTenantDecision)
+				.Select(x => new PendingRenewalNotificationRow(
+					x.Id,
+					x.TenantId,
+					x.SubscriptionId,
+					x.Subscription.Status,
+					x.CurrentEndsAtSnapshot,
+					x.Tenant.Code))
+				.ToListAsync(cancellationToken);
+
+			var createdCount = 0;
+
+			foreach(var renewal in pendingRenewals)
+			{
+				if(!recipientsByTenant.TryGetValue(
+					renewal.TenantId,
+					out var recipientIds))
+				{
+					continue;
+				}
+
+				foreach(var recipientId in recipientIds)
+				{
+					var idempotencyKey = BuildNotificationIdempotencyKey(
+						renewal.RenewalRequestId,
+						recipientId);
+
+					var exists = await dbcontext.Notifications
+						.AsNoTracking()
+						.AnyAsync(x =>
+							x.TenantId == renewal.TenantId &&
+							x.RecipientUserId == recipientId &&
+							x.Type == NotificationTypes.SubscriptionExpiring &&
+							x.IdempotencyKey == idempotencyKey,
+							cancellationToken);
+
+					if(exists)
+					{
+						continue;
+					}
+
+					var notification = CreateRenewalNotification(
+						renewal.RenewalRequestId,
+						renewal.TenantId,
+						renewal.SubscriptionId,
+						renewal.SubscriptionStatus,
+						renewal.CurrentEndsAt,
+						renewal.TenantCode,
+						recipientId,
+						now);
+
+					dbcontext.Notifications.Add(notification);
+
+					try
+					{
+						await dbcontext.SaveChangesAsync(cancellationToken);
+						createdCount++;
+					}
+					catch(DbUpdateException exception)
+						when(IsDuplicateNotification(exception))
+					{
+						dbcontext.Entry(notification).State = EntityState.Detached;
+					}
+				}
+			}
+
+			return createdCount;
+		}
+
+		private static Notification CreateRenewalNotification(
+			SubscriptionRenewalRequest renewalRequest,
+			SubscriptionStatusEnum subscriptionStatus,
+			string tenantCode,
+			Guid recipientUserId,
+			DateTimeOffset createdAt)
+		{
+			return CreateRenewalNotification(
+				renewalRequest.Id,
+				renewalRequest.TenantId,
+				renewalRequest.SubscriptionId,
+				subscriptionStatus,
+				renewalRequest.CurrentEndsAtSnapshot,
+				tenantCode,
+				recipientUserId,
+				createdAt);
+		}
+
+		private static Notification CreateRenewalNotification(
+			Guid renewalRequestId,
+			Guid tenantId,
+			Guid subscriptionId,
+			SubscriptionStatusEnum subscriptionStatus,
+			DateOnly currentEndsAt,
+			string tenantCode,
+			Guid recipientUserId,
+			DateTimeOffset createdAt)
+		{
+			var canDecline = subscriptionStatus == SubscriptionStatusEnum.Active;
+			var statusText = subscriptionStatus == SubscriptionStatusEnum.Trial
+				? "gói dùng thử"
+				: "gói dịch vụ";
+
+			return new Notification
+			{
+				Id = Guid.NewGuid(),
+				TenantId = tenantId,
+				RecipientUserId = recipientUserId,
+				Scope = NotificationScope.Tenant,
+				Type = NotificationTypes.SubscriptionExpiring,
+				Title = subscriptionStatus == SubscriptionStatusEnum.Trial
+					? "Gói dùng thử sắp hết hạn"
+					: "Gói dịch vụ sắp hết hạn",
+				Body = canDecline
+					? $"{statusText} của {tenantCode} sẽ hết hạn ngày " +
+						$"{currentEndsAt.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}. " +
+						"Bạn có thể gia hạn hoặc từ chối gia hạn."
+					: $"{statusText} của {tenantCode} sẽ hết hạn ngày " +
+						$"{currentEndsAt.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}. " +
+						"Vui lòng xác nhận gia hạn.",
+				PayloadJson = JsonSerializer.SerializeToDocument(new
+				{
+					renewalRequestId,
+					subscriptionId,
+					tenantId,
+					subscriptionStatus = subscriptionStatus.ToString(),
+					currentEndsAt,
+					canDecline
+				}),
+				ReferenceType = "subscription_renewal_request",
+				ReferenceId = renewalRequestId,
+				IdempotencyKey = BuildNotificationIdempotencyKey(
+					renewalRequestId,
+					recipientUserId),
+				CreatedAt = createdAt
+			};
+		}
+
+		private static string BuildNotificationIdempotencyKey(
+			Guid renewalRequestId,
+			Guid recipientUserId) =>
+			$"subscription-renewal:{renewalRequestId}:recipient:{recipientUserId}";
+
+		private static bool IsDuplicateNotification(
+			DbUpdateException exception)
+		{
+			return exception.InnerException is PostgresException
+			{
+				SqlState: PostgresErrorCodes.UniqueViolation,
+				ConstraintName: NotificationTenantIdempotencyIndex
+			};
+		}
+
+		private sealed record PendingRenewalNotificationRow(
+			Guid RenewalRequestId,
+			Guid TenantId,
+			Guid SubscriptionId,
+			SubscriptionStatusEnum SubscriptionStatus,
+			DateOnly CurrentEndsAt,
+			string TenantCode);
+
 		private sealed record RenewalCandidate(
 			Guid SubscriptionId,
 			Guid TenantId,
+			SubscriptionStatusEnum SubscriptionStatus,
 			DateOnly EndsAt,
 			string TenantCode
 			);

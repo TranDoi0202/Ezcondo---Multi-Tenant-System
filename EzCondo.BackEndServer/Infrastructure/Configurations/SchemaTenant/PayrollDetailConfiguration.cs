@@ -72,6 +72,9 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaTenant
 			b.Property(x => x.EmployeeNote)
 				.HasColumnType("text");
 
+			b.Property(x => x.EmployeeConfirmedAt)
+				.HasColumnType("timestamptz");
+
 			b.Property(x => x.StandardDailySalary)
 				.HasColumnType("numeric(18,2)")
 				.IsRequired();

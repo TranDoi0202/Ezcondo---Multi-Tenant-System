@@ -25,14 +25,11 @@ namespace EzCondo.BackEndServer.Controllers
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
 		public async Task<ActionResult<AccountInvitationResponse>> Create(
 			Guid apartmentId,
-			[FromBody] CreateAccountInvitationRequest request,
+			[FromBody] CreateTenantResidentRequest request,
 			CancellationToken cancellationToken)
 		{
-			request.ApartmentId = apartmentId;
-
-			var result = await invitationService.CreateAsync(
-				AccountInvitationOperation.StaffToResident,
-				null,
+			var result = await invitationService.CreateResidentAsync(
+				apartmentId,
 				request,
 				cancellationToken);
 
@@ -57,9 +54,9 @@ namespace EzCondo.BackEndServer.Controllers
 
 				CreateAccountInvitationFailure.TenantUnavailable or
 				CreateAccountInvitationFailure.ApartmentAlreadyHasResident or
-				CreateAccountInvitationFailure.ApartmentNotOccupied or
-				CreateAccountInvitationFailure.ContractApartmentMismatch or
+				CreateAccountInvitationFailure.ApartmentNotContracted or
 				CreateAccountInvitationFailure.ContractNotActive or
+				CreateAccountInvitationFailure.MultipleActiveContracts or
 				CreateAccountInvitationFailure.ActiveInvitationAlreadyExists or
 				CreateAccountInvitationFailure.EmailAlreadyAssigned or
 				CreateAccountInvitationFailure.PhoneAlreadyAssigned or
@@ -70,12 +67,11 @@ namespace EzCondo.BackEndServer.Controllers
 					Problem(
 						statusCode: StatusCodes.Status500InternalServerError,
 						title: "target_user_not_found",
-						detail: "Quyền Nhân viên chưa được cấu hình cho Chung cư."),
+						detail: "Quyền Cư dân chưa được cấu hình cho Chung cư."),
 
 				CreateAccountInvitationFailure.ActorNotAllowed =>
 					Forbid(),
 
-				CreateAccountInvitationFailure.ResidentBindingRequired or
 				CreateAccountInvitationFailure.InvalidOperation =>
 					BadRequest(),
 

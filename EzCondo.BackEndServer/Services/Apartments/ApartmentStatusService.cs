@@ -36,10 +36,12 @@ namespace EzCondo.BackEndServer.Services.Apartments
 					UpdateApartmentStatusFailure.InvalidRequest);
 			}
 
-			if (request.Status == ApartmentOccupancyStatusEnum.Occupied)
+			if (request.Status is
+				ApartmentOccupancyStatusEnum.Contracted or
+				ApartmentOccupancyStatusEnum.ResidentAssigned)
 			{
 				return UpdateApartmentStatusResult.Failed(
-					UpdateApartmentStatusFailure.OccupiedMustBeSetByContract);
+					UpdateApartmentStatusFailure.ContractedOrResidentAssignedMustBeSetByWorkflow);
 			}
 
 			var activeUser = await dbcontext.Users

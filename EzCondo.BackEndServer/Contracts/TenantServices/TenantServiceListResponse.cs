@@ -2,9 +2,5 @@
 {
 	public sealed record TenantServiceListResponse
 	(
-		IReadOnlyList<TenantServiceListItemResponse> Items,
-		int Page,
-		int PageSize,
-		int TotalCount,
-		int TotalPages);
+		IReadOnlyList<TenantServiceListItemResponse> Items);
 }

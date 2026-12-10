@@ -6,7 +6,7 @@
 		InvalidIdentity,
 		TenantNotOperational,
 		ApartmentNotFound,
-		ResidentNotFound,
+		ApartmentNotAvailableForContract,
 		InvalidRequest,
 		ContractNoAlreadyExists,
 		ContractPeriodInvalid,

@@ -1,11 +1,12 @@
 ﻿using EzCondo.BackEndServer.Contracts.PlatformDashboard;
 
-namespace EzCondo.BackEndServer.Services.PlatformDashboard
+namespace EzCondo.BackEndServer.Services.PlatformDashboard;
+
+public interface IPlatformDashboardService
 {
-	public interface IPlatformDashboardService
-	{
-		Task<PlatformDashboardResponse> GetAsync(
-			PlatformDashboardQuery query,
-			CancellationToken cancellationToken = default);
-	}
+	Task<GetPlatformDashboardResult> GetAsync(
+		CancellationToken cancellationToken = default);
+
+	Task<GetPlatformDashboardResult> RefreshAsync(
+		CancellationToken cancellationToken = default);
 }

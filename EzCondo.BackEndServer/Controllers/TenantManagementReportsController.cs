@@ -225,5 +225,174 @@ namespace EzCondo.BackEndServer.Controllers
 						detail: "Không thể gửi báo cáo.")
 			};
 		}
+
+		[HttpGet("tenant-admin/list")]
+		[Authorize(Policy = AuthPolicies.TenantManagementReportRead)]
+		[ProducesResponseType<TenantManagementReportListResponse>(StatusCodes.Status200OK)]
+		public async Task<ActionResult<TenantManagementReportListResponse>> List(//
+			[FromQuery] GetTenantManagementReportListRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await service.ListAsync(
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				ListTenantManagementReportFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				ListTenantManagementReportFailure.InvalidRequest =>
+					BadRequest(new ProblemDetails
+					{
+						Title = "invalid_report_query",
+						Detail = "Tham số truy vấn báo cáo không hợp lệ."
+					}),
+
+				ListTenantManagementReportFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				ListTenantManagementReportFailure.PersistenceFailure =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "report_list_failed",
+						detail: "Không thể tải danh sách báo cáo."),
+
+				_ => Problem()
+			};
+		}
+
+		[HttpGet("{reportId:guid}/report-detail")]
+		[Authorize(Policy = AuthPolicies.TenantManagementReportRead)]
+		[ProducesResponseType<TenantManagementReportResponse>(StatusCodes.Status200OK)]
+		public async Task<ActionResult<TenantManagementReportResponse>> Get(
+			Guid reportId,
+			CancellationToken cancellationToken)
+		{
+			var result = await service.GetAsync(
+				reportId,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				GetTenantManagementReportFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				GetTenantManagementReportFailure.ReportNotFound =>
+					NotFound(new ProblemDetails
+					{
+						Title = "report_not_found",
+						Detail = "Không tìm thấy báo cáo."
+					}),
+
+				GetTenantManagementReportFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				GetTenantManagementReportFailure.PersistenceFailure =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "report_read_failed",
+						detail: "Không thể tải báo cáo."),
+
+				_ => Problem()
+			};
+		}
+
+		[HttpPost("{reportId:guid}/approve")]
+		[Authorize(Policy = AuthPolicies.TenantManagementReportApprove)]
+		[ProducesResponseType<ApproveTenantManagementReportResponse>(StatusCodes.Status200OK)]
+		public async Task<ActionResult<ApproveTenantManagementReportResponse>> Approve(
+			Guid reportId,
+			CancellationToken cancellationToken)
+		{
+			var result = await service.ApproveAsync(
+				reportId,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				ApproveTenantManagementReportFailure.InvalidIdentity =>
+					Unauthorized(),
+
+				ApproveTenantManagementReportFailure.TenantNotOperational =>
+					Conflict(new ProblemDetails
+					{
+						Title = "tenant_not_operational",
+						Detail = "Chung cư hiện không hoạt động."
+					}),
+
+				ApproveTenantManagementReportFailure.ReportNotFound =>
+					NotFound(new ProblemDetails
+					{
+						Title = "report_not_found",
+						Detail = "Không tìm thấy báo cáo."
+					}),
+
+				ApproveTenantManagementReportFailure.ReportNotSubmitted =>
+					Conflict(new ProblemDetails
+					{
+						Title = "report_not_submitted",
+						Detail =
+							"Chỉ báo cáo đã được Quản lý gửi mới được duyệt."
+					}),
+
+				ApproveTenantManagementReportFailure.ReportAlreadyApproved =>
+					Conflict(new ProblemDetails
+					{
+						Title = "report_already_approved",
+						Detail = "Báo cáo đã được duyệt trước đó."
+					}),
+
+				ApproveTenantManagementReportFailure.ManagerRecipientNotFound =>
+					Conflict(new ProblemDetails
+					{
+						Title = "manager_recipient_not_found",
+						Detail =
+							"Không tìm thấy Quản lý đã gửi báo cáo."
+					}),
+
+				ApproveTenantManagementReportFailure.ConcurrencyConflict =>
+					Conflict(new ProblemDetails
+					{
+						Title = "report_concurrency_conflict",
+						Detail =
+							"Báo cáo vừa được thay đổi bởi người dùng khác."
+					}),
+
+				ApproveTenantManagementReportFailure.PersistenceFailure =>
+					Problem(
+						statusCode: StatusCodes.Status500InternalServerError,
+						title: "report_approval_failed",
+						detail: "Không thể duyệt báo cáo."),
+
+				_ => Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "report_approval_failed",
+					detail: "Không thể duyệt báo cáo.")
+			};
+		}
 	}
 }

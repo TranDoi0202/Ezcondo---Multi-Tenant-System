@@ -54,7 +54,7 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaIdentity
 				.WithMany(x => x.Users)
 				.HasForeignKey(x => x.TenantId)
 				.OnDelete(DeleteBehavior.Restrict);
-
+				
 			b.ToTable(x =>
 			{
 				x.HasCheckConstraint(
@@ -96,9 +96,20 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaIdentity
 			});
 
 			b.HasIndex(x => x.NormalizedEmail)
-				.HasDatabaseName("ux_users_normalized_email")
+				.HasDatabaseName("ux_users_platform_normalized_email")
 				.IsUnique()
-				.HasFilter("normalized_email IS NOT NULL");
+				.HasFilter(
+					"tenant_id IS NULL AND normalized_email IS NOT NULL");
+
+			b.HasIndex(x => new
+			{
+				x.TenantId,
+				x.NormalizedEmail
+			})
+			.HasDatabaseName("ux_users_tenant_normalized_email")
+			.IsUnique()
+			.HasFilter(
+				"tenant_id IS NOT NULL AND normalized_email IS NOT NULL");
 
 			b.HasIndex(x => new
 			{
@@ -117,8 +128,6 @@ namespace EzCondo.BackEndServer.Infrastructure.Configurations.SchemaIdentity
 			b.HasIndex(x => x.TenantId)
 				.HasDatabaseName("ix_users_tenant")
 				.HasFilter("tenant_id IS NOT NULL");
-
-			
 		}
 	}
 }

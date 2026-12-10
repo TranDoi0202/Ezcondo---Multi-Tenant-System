@@ -274,6 +274,180 @@ namespace EzCondo.BackEndServer.Services.SubscriptionInvoices
 			return CreateSubscriptionInvoiceDraftResult.Success(response);
 		}
 
+		public async Task<GetSubscriptionInvoiceDraftDetailResult> GetDraftDetailAsync(
+			Guid invoiceId,
+			CancellationToken cancellationToken = default)
+		{
+			if(invoiceId == Guid.Empty)
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.InvoiceNotFound);
+			}
+
+			if(!TryGetCurrentUserId(out var platformAdminId))
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.InvalidIdentity);
+			}
+
+			if(!await IsPlatformAdminAsync(platformAdminId, cancellationToken))
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.PlatformAdminRequired);
+			}
+
+			var invoice = await dbcontext.SubscriptionInvoices
+				.AsNoTracking()
+				.Where(x => x.Id == invoiceId && !x.IsDeleted)
+				.Select(x => new DraftInvoiceSource(
+					x.Id,
+					x.InvoiceNo,
+					x.TenantId,
+					x.Tenant.Code,
+					x.Tenant.Slug,
+					x.Tenant.LegalName,
+					x.Tenant.Status,
+					x.SubscriptionId,
+					x.Subscription.Status,
+					x.Subscription.EndsAt,
+					x.Status,
+					x.BillingPeriodFrom,
+					x.BillingPeriodTo,
+					x.DueAt,
+					x.TotalAmount,
+					x.PaidAmount,
+					x.Currency,
+					x.CreatedByAdminId,
+					x.CreatedAt,
+					x.IssuedByAdminId,
+					x.IssuedAt))
+				.SingleOrDefaultAsync(cancellationToken);
+
+			if(invoice is null)
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.InvoiceNotFound);
+			}
+
+			if(invoice.Status != SubscriptionInvoiceStatus.Draft ||
+				invoice.IssuedByAdminId.HasValue ||
+				invoice.IssuedAt.HasValue)
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.InvoiceNotDraft);
+			}
+
+			var renewal = await dbcontext.SubscriptionRenewalRequests
+				.AsNoTracking()
+				.Where(x =>
+					x.SubscriptionInvoiceId == invoiceId &&
+					x.TenantId == invoice.TenantId &&
+					x.SubscriptionId == invoice.SubscriptionId)
+				.Select(x => new DraftRenewalSource(
+					x.Id,
+					x.Status,
+					x.CurrentEndsAtSnapshot,
+					x.TenantRespondedAt,
+					x.PlatformReviewedAt,
+					x.SelectedPlanId,
+					x.PlanNameSnapshot,
+					x.BillingCycleMonthsSnapshot,
+					x.PriceSnapshot,
+					x.CurrencySnapshot,
+					x.BillingPeriodFrom,
+					x.BillingPeriodTo))
+				.SingleOrDefaultAsync(cancellationToken);
+
+			if(renewal is null ||
+				renewal.Status != SubscriptionRenewalRequestStatus.InvoiceDraftCreated)
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.RenewalLinkInvalid);
+			}
+
+			var expectedTenantStatus = invoice.SubscriptionStatus switch
+			{
+				SubscriptionStatusEnum.Trial => TenantStatusEnum.Trial,
+				SubscriptionStatusEnum.Active => TenantStatusEnum.Active,
+				_ => (TenantStatusEnum?)null
+			};
+
+			var snapshotValid =
+				expectedTenantStatus.HasValue &&
+				invoice.TenantStatus == expectedTenantStatus.Value &&
+				invoice.SubscriptionEndsAt == renewal.CurrentEndsAtSnapshot &&
+				renewal.SelectedPlanId.HasValue &&
+				!string.IsNullOrWhiteSpace(renewal.PlanNameSnapshot) &&
+				renewal.BillingCycleMonthsSnapshot is 6 or 12 or 24 &&
+				renewal.PriceSnapshot.HasValue &&
+				renewal.PriceSnapshot.Value > 0 &&
+				!string.IsNullOrWhiteSpace(renewal.CurrencySnapshot) &&
+				renewal.CurrencySnapshot.Trim().Length == 3 &&
+				invoice.BillingPeriodFrom.HasValue &&
+				invoice.BillingPeriodTo.HasValue &&
+				renewal.BillingPeriodFrom.HasValue &&
+				renewal.BillingPeriodTo.HasValue &&
+				invoice.BillingPeriodFrom.Value == renewal.BillingPeriodFrom.Value &&
+				invoice.BillingPeriodTo.Value == renewal.BillingPeriodTo.Value &&
+				invoice.TotalAmount == renewal.PriceSnapshot.Value &&
+				invoice.PaidAmount == 0 &&
+				string.Equals(
+					invoice.Currency.Trim(),
+					renewal.CurrencySnapshot.Trim(),
+					StringComparison.OrdinalIgnoreCase) &&
+				invoice.DueAt == CalculateDueAt(renewal.BillingPeriodFrom.Value);
+
+			if(!snapshotValid)
+			{
+				return GetSubscriptionInvoiceDraftDetailResult.Failed(
+					GetSubscriptionInvoiceDraftDetailFailure.InvoiceSnapshotInvalid);
+			}
+
+			var response = new GetSubscriptionInvoiceDraftDetailResponse(
+				invoice.Id,
+				invoice.InvoiceNo,
+				invoice.Status,
+				new SubscriptionInvoiceDraftTenantResponse(
+					invoice.TenantId,
+					invoice.TenantCode,
+					invoice.TenantSlug,
+					invoice.TenantLegalName),
+				new SubscriptionInvoiceDraftSubscriptionResponse(
+					invoice.SubscriptionId,
+					invoice.SubscriptionStatus,
+					invoice.SubscriptionEndsAt),
+				new SubscriptionInvoiceDraftRenewalResponse(
+					renewal.Id,
+					renewal.Status,
+					renewal.CurrentEndsAtSnapshot,
+					renewal.TenantRespondedAt,
+					renewal.PlatformReviewedAt),
+				new SubscriptionInvoiceDraftPlanResponse(
+					renewal.SelectedPlanId!.Value,
+					renewal.PlanNameSnapshot!,
+					renewal.BillingCycleMonthsSnapshot!.Value,
+					renewal.PriceSnapshot!.Value,
+					renewal.CurrencySnapshot!.Trim()),
+				invoice.BillingPeriodFrom!.Value,
+				invoice.BillingPeriodTo!.Value,
+				invoice.DueAt,
+				invoice.TotalAmount,
+				invoice.PaidAmount,
+				invoice.Currency.Trim(),
+				new SubscriptionInvoiceDraftAuditResponse(
+					invoice.CreatedByAdminId,
+					invoice.CreatedAt,
+					invoice.IssuedByAdminId,
+					invoice.IssuedAt),
+				new SubscriptionInvoiceDraftActionsResponse(
+					CanIssue: true,
+					CanEdit: false,
+					CanDelete: false,
+					CanPay: false));
+
+			return GetSubscriptionInvoiceDraftDetailResult.Success(response);
+		}
+
 		public async Task<IssueSubscriptionInvoiceResult> IssueAsync(
 			Guid invoiceId, 
 			CancellationToken cancellationToken = default)
@@ -573,6 +747,43 @@ namespace EzCondo.BackEndServer.Services.SubscriptionInvoices
 			DateOnly? BillingPeriodTo,
 
 			Guid? SubscriptionInvoiceId);
+
+		private sealed record DraftInvoiceSource(
+			Guid Id,
+			string InvoiceNo,
+			Guid TenantId,
+			string TenantCode,
+			string TenantSlug,
+			string TenantLegalName,
+			TenantStatusEnum TenantStatus,
+			Guid SubscriptionId,
+			SubscriptionStatusEnum SubscriptionStatus,
+			DateOnly SubscriptionEndsAt,
+			SubscriptionInvoiceStatus Status,
+			DateOnly? BillingPeriodFrom,
+			DateOnly? BillingPeriodTo,
+			DateTimeOffset DueAt,
+			decimal TotalAmount,
+			decimal PaidAmount,
+			string Currency,
+			Guid CreatedByAdminId,
+			DateTimeOffset CreatedAt,
+			Guid? IssuedByAdminId,
+			DateTimeOffset? IssuedAt);
+
+		private sealed record DraftRenewalSource(
+			Guid Id,
+			SubscriptionRenewalRequestStatus Status,
+			DateOnly CurrentEndsAtSnapshot,
+			DateTimeOffset? TenantRespondedAt,
+			DateTimeOffset? PlatformReviewedAt,
+			Guid? SelectedPlanId,
+			string? PlanNameSnapshot,
+			int? BillingCycleMonthsSnapshot,
+			decimal? PriceSnapshot,
+			string? CurrencySnapshot,
+			DateOnly? BillingPeriodFrom,
+			DateOnly? BillingPeriodTo);
 
 		private bool IsActivePeriodUniqueViolation(DbUpdateException exception)
 		{

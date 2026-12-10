@@ -4,6 +4,7 @@
 	{
 		None,
 		UserNotFound,
-		UpdateSecurityStampFailed
+		SessionNotFound,
+		PersistenceFailure
 	}
 }

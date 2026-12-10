@@ -1,33 +1,19 @@
-﻿using EzCondo.BackEndServer.Contracts.Authentication.Tenant;
+﻿using EzCondo.BackEndServer.Services.Authentication;
 
-namespace EzCondo.BackEndServer.Services.Authentication
+public sealed record TenantLoginResult
+(
+	TenantAccessTokenResponse? Value,
+	LoginFailure Failure
+)
 {
-	public sealed record TenantLoginResult(
-		TenantLoginResponse? Value,
-		LoginFailure Failure)
-	{
-		public bool IsSuccess =>
-			Failure == LoginFailure.None &&
-			Value is not null;
+	public bool IsSuccess =>
+		Failure == LoginFailure.None && Value is not null;
 
-		public static TenantLoginResult Success(
-			TenantLoginResponse value)
-		{
-			ArgumentNullException.ThrowIfNull(value);
+	public static TenantLoginResult Success(
+		TenantAccessTokenResponse value)
+		=> new(value, LoginFailure.None);
 
-			return new(value, LoginFailure.None);
-		}
-
-		public static TenantLoginResult Failed(LoginFailure failure)
-		{
-			if(failure == LoginFailure.None)
-			{
-				throw new ArgumentException(
-					"Kết quả thất bại phải có nguyên nhân.",
-					nameof(failure));
-			}
-
-			return new(null, failure);
-		}
-	}
+	public static TenantLoginResult Failed(
+		LoginFailure failure)
+		=> new(null, failure);
 }

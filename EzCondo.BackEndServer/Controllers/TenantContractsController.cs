@@ -47,9 +47,11 @@ namespace EzCondo.BackEndServer.Controllers
 				ImportApartmentContractFailure.InvalidIdentity =>
 					Unauthorized(),
 
-				ImportApartmentContractFailure.ApartmentNotFound or
-				ImportApartmentContractFailure.ResidentNotFound =>
+				ImportApartmentContractFailure.ApartmentNotFound =>
 					NotFound(),
+
+				ImportApartmentContractFailure.ApartmentNotAvailableForContract =>
+					Conflict(),
 
 				ImportApartmentContractFailure.ContractNoAlreadyExists or
 				ImportApartmentContractFailure.ContractPeriodOverlaps or

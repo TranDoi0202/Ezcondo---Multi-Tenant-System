@@ -31,10 +31,6 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaPayment
 		public ICollection<SubscriptionPaymentAllocation> SubscriptionPaymentAllocations { get; set; } = new List<SubscriptionPaymentAllocation>();
 		public ICollection<InvoicePaymentAttempt> InvoicePaymentAttempts { get; set; } = new List<InvoicePaymentAttempt>();
 		public ICollection<InvoicePaymentAllocation> InvoicePaymentAllocations { get; set; } = new List<InvoicePaymentAllocation>();
-		public ICollection<PayoutBatch> PayoutBatchs { get; set; } = new List<PayoutBatch>();
-		public ICollection<PayoutItem> PayoutItems { get; set; } = new List<PayoutItem>();
-		public ICollection<PayrollDisbursement> PayrollDisbursements { get; set; } = new List<PayrollDisbursement>();
-		public ICollection<PayrollDisbursementItem> PayrollDisbursementItems { get; set; } = new List<PayrollDisbursementItem>();
 
 
 	}

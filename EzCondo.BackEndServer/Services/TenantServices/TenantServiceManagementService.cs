@@ -356,43 +356,8 @@ namespace EzCondo.BackEndServer.Services.TenantServices
 		}
 
 		public async Task<GetTenantServiceListResult> GetListAsync(
-			GetTenantServiceListRequest request, 
 			CancellationToken cancellationToken = default)
 		{
-			ArgumentNullException.ThrowIfNull(request);
-
-			var search = request.Search?.Trim();
-
-			if(search is not null &&
-				search.Length > 100)
-			{
-				return GetTenantServiceListResult.Failed(
-					GetTenantServiceListFailure.InvalidSearch);
-			}
-
-			if(request.Page < 1 ||
-				request.Page > 100_000 ||
-				request.PageSize < 1 ||
-				request.PageSize > 100)
-			{
-				return GetTenantServiceListResult.Failed(
-					GetTenantServiceListFailure.InvalidPaging);
-			}
-
-			if(request.Kind is ServiceKindEnum kind &&
-				!Enum.IsDefined(kind))
-			{
-				return GetTenantServiceListResult.Failed(
-					GetTenantServiceListFailure.InvalidFilter);
-			}
-
-			if(request.Status is ServiceStatusEnum status &&
-				!Enum.IsDefined(status))
-			{
-				return GetTenantServiceListResult.Failed(
-					GetTenantServiceListFailure.InvalidFilter);
-			}
-
 			CurrentIdentity identity;
 
 			try
@@ -453,36 +418,11 @@ namespace EzCondo.BackEndServer.Services.TenantServices
 					x.TenantId == tenantId &&
 					!x.IsDeleted);
 
-			if (!string.IsNullOrWhiteSpace(search))
-			{
-				var pattern = $"%{search}%";
-
-				query = query.Where(x =>
-					EF.Functions.ILike(x.Code, pattern) ||
-					EF.Functions.ILike(x.Name, pattern));
-			}
-
-			if(request.Kind is ServiceKindEnum serviceKind)
-			{
-				query = query.Where(x => x.Kind == serviceKind);
-			}
-
-			if(request.Status is ServiceStatusEnum serviceStatus)
-			{
-				query = query.Where(x => x.Status == serviceStatus);
-			}
-
 			try
 			{
-				var totalCount = await query.CountAsync(cancellationToken);
-
-				var skip = (request.Page - 1) * request.PageSize;
-
 				var items = await query
 					.OrderBy(x => x.Name)
 					.ThenBy(x => x.Id)
-					.Skip(skip)
-					.Take(request.PageSize)
 					.Select(x => new TenantServiceListItemResponse(
 						x.Id,
 						x.TenantId,
@@ -496,15 +436,9 @@ namespace EzCondo.BackEndServer.Services.TenantServices
 						x.UpdatedAt))
 					.ToListAsync(cancellationToken);
 
-				var totalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize);
-
 				return GetTenantServiceListResult.Success(
 					new TenantServiceListResponse(
-						items,
-						request.Page,
-						request.PageSize,
-						totalCount,
-						totalPages));
+						items));
 			}
 			catch(DbException ex)
 			{

@@ -23,5 +23,18 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 			Guid payrollId,
 			PublicPayrollDraftRequest request,
 			CancellationToken cancellationToken = default);
+
+		Task<PayrollApproveResult> ApproveAsync(
+			Guid payrollId,
+			ApprovePayrollRequest request,
+			CancellationToken cancellationToken = default);
+
+		Task<PayrollListResult> ListAsync(
+			GetPayrollListRequest request,
+			CancellationToken cancellationToken = default);
+
+		Task<PayrollReadResult> GetAsync(
+			Guid payrollId,
+			CancellationToken cancellationToken = default);
 	}
 }

@@ -15,13 +15,12 @@
 		PhoneAlreadyAssigned,
 		CitizenIdAlreadyAssigned,
 		ApartmentNotFound,
-		ApartmentNotOccupied,
+		ApartmentNotContracted,
 		ApartmentAlreadyHasResident,
 		ContractNotFound,
-		ContractApartmentMismatch,
 		ContractNotActive,
+		MultipleActiveContracts,
 		ContractAlreadyAssigned,
-		ResidentBindingRequired,
 		ConcurrencyConflict
 	}
 }

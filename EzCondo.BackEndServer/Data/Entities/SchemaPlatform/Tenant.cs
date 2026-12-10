@@ -47,8 +47,6 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaPlatform
 		public ICollection<SubscriptionRenewalRequest> SubscriptionRenewalRequests { get; set; } = new List<SubscriptionRenewalRequest>();
 		public ICollection<InvoicePaymentAttempt> InvoicePaymentAttempts { get; set; } = new List<InvoicePaymentAttempt>();
 		public ICollection<InvoicePaymentAllocation> InvoicePaymentAllocations { get; set; } = new List<InvoicePaymentAllocation>();
-		public ICollection<PayrollDisbursement> PayrollDisbursements { get; set; } = new List<PayrollDisbursement>();
-		public ICollection<PayrollDisbursementItem> PayrollDisbursementItems { get; set; } = new List<PayrollDisbursementItem>();
 		public ICollection<ApartmentVehicleRegistration>
 			VehicleRegistrations
 				{ get; set; }

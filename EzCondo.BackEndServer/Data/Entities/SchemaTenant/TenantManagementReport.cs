@@ -19,6 +19,11 @@ public sealed class TenantManagementReport
 	public DateOnly PeriodTo { get; set; }
 
 	public DateTimeOffset AsOf { get; set; }
+	public Guid? ApprovedByOwnerId { get; set; }
+
+	public DateTimeOffset? ApprovedAt { get; set; }
+
+	public User? ApprovedByOwner { get; set; }
 
 	public TenantManagementReportStatusEnum Status { get; set; }
 		= TenantManagementReportStatusEnum.Draft;

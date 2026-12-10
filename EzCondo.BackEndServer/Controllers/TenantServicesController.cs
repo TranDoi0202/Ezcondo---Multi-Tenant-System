@@ -217,17 +217,14 @@ namespace EzCondo.BackEndServer.Controllers
 		[HttpGet]
 		[Authorize(Policy = AuthPolicies.TenantServiceRead)]
 		[ProducesResponseType<TenantServiceListResponse>(StatusCodes.Status200OK)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
 		public async Task<ActionResult<TenantServiceListResponse>> GetListAsync(
-			[FromQuery] GetTenantServiceListRequest request,
 			CancellationToken cancellationToken)
 		{
 			var result = await serviceManagementService.GetListAsync(
-				request,
 				cancellationToken);
 
 			if (result.IsSuccess)
@@ -243,30 +240,6 @@ namespace EzCondo.BackEndServer.Controllers
 						Status = StatusCodes.Status401Unauthorized,
 						Title = "invalid_tenant_identity",
 						Detail = "Không xác định được tài khoản hoặc chung cư."
-					}),
-
-				GetTenantServiceListFailure.InvalidSearch =>
-					BadRequest(new ProblemDetails
-					{
-						Status = StatusCodes.Status400BadRequest,
-						Title = "invalid_service_search",
-						Detail = "từ khóa tìm kiếm không hợp lệ."
-					}),
-
-				GetTenantServiceListFailure.InvalidFilter =>
-					BadRequest(new ProblemDetails
-					{
-						Status = StatusCodes.Status400BadRequest,
-						Title = "invalid_service_filter",
-						Detail = "Bộ lọc dịch vụ không hợp lệ."
-					}),
-
-				GetTenantServiceListFailure.InvalidPaging =>
-					BadRequest(new ProblemDetails
-					{
-						Status = StatusCodes.Status400BadRequest,
-						Title = "invalid_service_paging",
-						Detail = "Thông tin phân trang không hợp lệ."
 					}),
 
 				GetTenantServiceListFailure.TenatNotOperational =>

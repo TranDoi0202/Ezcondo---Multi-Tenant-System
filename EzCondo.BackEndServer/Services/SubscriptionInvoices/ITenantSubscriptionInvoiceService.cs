@@ -4,5 +4,9 @@
 	{
 		Task<GetActionRequiredSubscriptionInvoiceResult> GetActionRequiredAsync(
 			CancellationToken cancellationToken = default);
+
+		Task<GetSubscriptionPaymentStatusResult> GetPaymentStatusAsync(
+			Guid invoiceId,
+			CancellationToken cancellationToken = default);
 	}
 }

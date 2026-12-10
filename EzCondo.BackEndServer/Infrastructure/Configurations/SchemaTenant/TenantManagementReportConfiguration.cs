@@ -61,6 +61,14 @@ internal sealed class TenantManagementReportConfiguration
 			.HasColumnType("timestamptz")
 			.IsConcurrencyToken();
 
+		builder.Property(x => x.ApprovedAt)
+			.HasColumnType("timestamptz");
+
+		builder.HasOne(x => x.ApprovedByOwner)
+			.WithMany()
+			.HasForeignKey(x => x.ApprovedByOwnerId)
+			.OnDelete(DeleteBehavior.Restrict);
+
 		builder.HasIndex(x => new
 		{
 			x.TenantId,

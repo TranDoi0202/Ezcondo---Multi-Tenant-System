@@ -15,6 +15,8 @@ namespace EzCondo.BackEndServer.Data
 
 		private const string InviteManagersPermissionCode =
 			"tenant.managers.invite";
+		private const string ReadManagerPermissionCode =
+			"tenant.managers.read";
 		private const string RevokeManagerInvitationPermissionCode =
 			"tenant.managers.revoke_invitation";
 		private const string InviteStaffPermissionCode =
@@ -227,32 +229,50 @@ namespace EzCondo.BackEndServer.Data
 
 			foreach(var roleSeed in TenantRoleSeeds)
 			{
-				if (existingRoles.ContainsKey(roleSeed.Code))
+				Role role;
+
+				if (existingRoles.TryGetValue(roleSeed.Code, out var existingRole))
 				{
-					continue;
+					role = existingRole;
+					role.Name = roleSeed.Name;
+					role.IsSystem = true;
+					role.IsDeleted = false;
+				}
+				else
+				{
+					role = new Role
+					{
+						Id = Guid.NewGuid(),
+						Scope = RoleScopeEnum.Tenant,
+						TenantId = tenantId,
+						Code = roleSeed.Code,
+						Name = roleSeed.Name,
+						IsSystem = true,
+						IsDeleted = false
+					};
+
+					_context.Roles.Add(role);
 				}
 
-				var role = new Role
-				{
-					Id = Guid.NewGuid(),
-					Scope = RoleScopeEnum.Tenant,
-					TenantId = tenantId,
-					Code = roleSeed.Code,
-					Name = roleSeed.Name,
-					IsSystem = true,
-					IsDeleted = false
-				};
-
-				_context.Roles.Add(role);
+				var assignedPermissionCodes = (await _context.RolePermissions
+					.Where(x =>
+						x.Scope == RoleScopeEnum.Tenant &&
+						x.RoleId == role.Id)
+					.Select(x => x.PermissionCode)
+					.ToListAsync(cancellationToken))
+					.ToHashSet(StringComparer.Ordinal);
 
 				foreach(var permissionCode in roleSeed.PermissionCodes)
 				{
-					_context.RolePermissions.Add(new RolePermission
+					if (!assignedPermissionCodes.Contains(permissionCode))
 					{
-						Scope = RoleScopeEnum.Tenant,
-						RoleId = role.Id,
-						PermissionCode = permissionCode
-					});
+						_context.RolePermissions.Add(new RolePermission
+						{
+							Scope = RoleScopeEnum.Tenant,
+							RoleId = role.Id,
+							PermissionCode = permissionCode
+						});
+					}
 				}
 			}
 		}
@@ -451,6 +471,8 @@ namespace EzCondo.BackEndServer.Data
 			new(InviteStaffPermissionCode, "Mời nhân viên tham gia tenant"),
 			new(RevokeStaffInvitationPermissionCode, "Thu hồi lời mời nhân viên"),
 			new("tenant.staff.assign_role", "Thay đổi vai trò nhân viên"),
+			new("tenant.attendance.qr.create", "Sinh mã QR chấm công"),
+			new("tenant.attendance.check_in", "Quét mã QR chấm công"),
 			new("tenant.apartments.read", "Xem căn hộ trong tenant"),
 			new("tenant.apartments.create", "Tạo căn hộ"),
 			new("tenant.apartments.update", "Cập nhật căn hộ"),
@@ -458,17 +480,32 @@ namespace EzCondo.BackEndServer.Data
 			new("tenant.apartments.read_own", "Xem căn hộ của bản thân"),
 			new("tenant.residents.read", "Xem cư dân"),
 			new(
+				"tenant.tenant_info.read",
+				"Xem thông tin chung cư"),
+			new(
+				"tenant.operations_dashboard.read",
+				"Xem Dashboard tổng quan vận hành"),
+			new(
 				"tenant.notifications.read",
 				"Xem thông báo trong tenant"),
 			new(
+				"tenant.reports.read",
+				"Xem báo cáo vận hành chung cư"),
+			new(
 				InviteManagersPermissionCode,
 				"Mời quản lý tham gia tenant"),
+			new(
+				ReadManagerPermissionCode,
+				"Xem thông tin quản lý"),
 			new(
 				RevokeManagerInvitationPermissionCode,
 				"Thu hồi lời mời quản lý"),
 			new(
 				"tenant.reports.submit",
 				"Gửi báo cáo vận hành cho Chủ chung cư"),
+			new(
+				"tenant.reports.approve",
+				"Phê duyệt báo cáo vận hành chung cư"),
 			new("tenant.reports.update", "Cập nhật báo cáo vận hành chung cư"),
 			new("tenant.residents.create", "Tạo hồ sơ cư dân"),
 			new("tenant.residents.update", "Cập nhật hồ sơ cư dân"),
@@ -509,6 +546,7 @@ namespace EzCondo.BackEndServer.Data
 			new("tenant.payroll_batches.reject", "Từ chối bảng lương"),
 			new("tenant.payroll_batches.issue", "Phát hành bảng lương đã duyệt"),
 			new("tenant.payroll_entries.read_own", "Xem mục lương của bản thân"),
+			new("tenant.payroll_entries.confirm_own", "Xác nhận bảng lương của bản thân"),
 			new("tenant.refunds.read", "Xem yêu cầu hoàn tiền"),
 			new("tenant.refunds.create", "Lập yêu cầu hoàn tiền nháp"),
 			new("tenant.refunds.update", "Cập nhật yêu cầu hoàn tiền nháp"),
@@ -545,15 +583,16 @@ namespace EzCondo.BackEndServer.Data
 				{
 					"tenant.settings.read", "tenant.settings.update",
 					"tenant.roles.read", "tenant.roles.create", "tenant.roles.update",
-					"tenant.roles.delete", "tenant.roles.assign",
+					"tenant.roles.delete", "tenant.roles.assign", "tenant.operations_dashboard.read",
 					InviteManagersPermissionCode,
+					ReadManagerPermissionCode,
 					RevokeManagerInvitationPermissionCode,
 					"tenant.staff.read", "tenant.notifications.read",
-					"tenant.staff.update",
+					"tenant.staff.update", "tenant.reports.read", "tenant.reports.approve",
 					"tenant.staff.assign_role",
 					"tenant.apartments.read", "tenant.residents.read", "tenant.contracts.read",
 					"tenant.services.read", "tenant.billing_periods.read", "tenant.invoices.read",
-					"tenant.payments.read",
+					"tenant.payments.read", "tenant.tenant_info.read",
 					"tenant.payroll_batches.read", "tenant.payroll_batches.approve",
 					"tenant.payroll_batches.reject",
 					"tenant.refunds.read", "tenant.refunds.approve", "tenant.refunds.reject",
@@ -574,6 +613,7 @@ namespace EzCondo.BackEndServer.Data
 					"tenant.staff.read", "tenant.staff.create", "tenant.staff.update",
 					InviteStaffPermissionCode, RevokeStaffInvitationPermissionCode,
 					"tenant.staff.assign_role", "tenant.reports.create", "tenant.reports.profit",
+					"tenant.attendance.qr.create",
 					"tenant.residents.read", "tenant.residents.create", "tenant.residents.update",
 					"tenant.contracts.read", "tenant.contracts.create", "tenant.contracts.update",
 					"tenant.contracts.import", "tenant.contracts.renew",
@@ -581,7 +621,7 @@ namespace EzCondo.BackEndServer.Data
 					"tenant.services.change_status", "tenant.reports.update",
 					"tenant.billing_periods.read", "tenant.billing_periods.create",
 					"tenant.billing_periods.update", "tenant.billing_periods.issue",
-					"tenant.billing_periods.close", "tenant.notifications.read",
+					"tenant.billing_periods.close", "tenant.reports.read",
 					"tenant.payments.read", "tenant.payments.reconcile",
 					"tenant.payroll_batches.read", "tenant.payroll_batches.create",
 					"tenant.payroll_batches.update", "tenant.payroll_batches.submit",
@@ -590,7 +630,7 @@ namespace EzCondo.BackEndServer.Data
 					"tenant.refunds.submit", "tenant.refunds.issue",
 					"tenant.complaints.read", "tenant.complaints.assign",
 					"tenant.complaints.update", "tenant.complaints.resolve",
-					"tenant.documents.read",
+					"tenant.documents.read", "tenant.notifications.read",
 					"tenant.reports.financial", "tenant.reports.staff",
 					"tenant.reports.population", "tenant.reports.infrastructure",
 					"tenant.profile.read_own", "tenant.ai.use"
@@ -601,8 +641,10 @@ namespace EzCondo.BackEndServer.Data
 				"Nhân viên",
 				new[]
 				{
-					"tenant.apartments.read", "tenant.apartments.update",
+					"tenant.apartments.read", "tenant.apartments.create",
+					"tenant.apartments.update", "tenant.payroll_batches.read",
 					"tenant.apartments.update_status",
+					"tenant.attendance.check_in",
 					"tenant.residents.read", "tenant.residents.create", "tenant.residents.update",
 					"tenant.contracts.read", "tenant.contracts.create", "tenant.contracts.update",
 					"tenant.contracts.import", "tenant.contracts.renew",
@@ -610,7 +652,8 @@ namespace EzCondo.BackEndServer.Data
 					"tenant.invoices.read", "tenant.invoices.update", "tenant.invoices.send",
 					"tenant.invoices.issue", "tenant.invoices.create",
 					"tenant.payments.read", "tenant.payments.reconcile",
-					"tenant.payroll_entries.read_own",
+					"tenant.payroll_entries.read_own", "tenant.payroll_entries.confirm_own",
+					"tenant.notifications.read",
 					InviteResidentsPermissionCode,
 					RevokeResidentInvitationPermissionCode,
 					"tenant.complaints.read", "tenant.complaints.assign",

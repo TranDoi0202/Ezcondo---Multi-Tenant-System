@@ -14,7 +14,6 @@ namespace EzCondo.BackEndServer.Services.TenantServices
 			CancellationToken cancellationToken = default);
 
 		Task<GetTenantServiceListResult> GetListAsync(
-			GetTenantServiceListRequest request,
 			CancellationToken cancellationToken = default);
 	}
 }

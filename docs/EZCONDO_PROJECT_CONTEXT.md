@@ -161,6 +161,16 @@ Thanh toán thương mại là quan hệ giữa nhà cung cấp EzCondo và khá
 - Cho phép hoặc yêu cầu Platform hỗ trợ trong tenant của mình.
 - AI hỗ trợ nâng cao; sơ đồ ghi chú tính năng Premium.
 
+### 7.1. Quản lý nhân sự cấp cao
+
+- Chủ chung cư được tạo hồ sơ và mời một Quản lý trong chính tenant; role đích luôn do backend suy ra là `MANAGER`.
+- Mỗi tenant chỉ được có một Quản lý hoạt động. Kiểm tra phải áp dụng cho cả Quản lý đã kích hoạt và lời mời Quản lý đang chờ xử lý.
+- Không xây dựng chức năng danh sách nhiều Quản lý trong phạm vi hiện tại; giao diện chỉ cần xem chi tiết Quản lý duy nhất.
+- Trạng thái công việc của Quản lý dùng lại `User.StaffStatus`/`StaffStatusEnum` để biểu diễn `Working` hoặc `Resigned`; trường này không tự động thu hồi invitation, khóa tài khoản hoặc thu hồi role.
+- Vì mục tiêu demo khóa luận, email mời Quản lý sẽ hiển thị email đăng nhập và mật khẩu tạm; mật khẩu phải được lưu trong database dưới dạng hash, không lưu plaintext. Sau lần đăng nhập đầu tiên, hệ thống phải yêu cầu đổi mật khẩu; không đặt thời hạn cho mật khẩu tạm trong phạm vi demo. Luồng đã chốt là tài khoản được kích hoạt ngay với role `MANAGER`, không chờ link invitation để tự đặt mật khẩu.
+- Invitation của Quản lý không hết hạn theo nghiệp vụ đã chốt. Đây là ngoại lệ so với thời hạn token 48 giờ của các invitation thông thường.
+- Luồng mời `MANAGER -> STAFF` và `STAFF -> RESIDENT` hiện vẫn dùng thiết kế invitation cũ; sau khi hoàn thiện luồng Quản lý phải quay lại đánh giá và đồng bộ cơ chế mật khẩu tạm/đổi mật khẩu lần đầu nếu chủ dự án vẫn muốn áp dụng thống nhất.
+
 ## 8. Chức năng Tenant — Quản lý
 
 - Tra cứu thông tin nhân viên; cập nhật vai trò nhân viên.
@@ -358,7 +368,7 @@ Giai đoạn đầu chỉ nhằm đưa Swagger và các chức năng đã xây d
 
 - Chỉ luồng `Platform -> TENANT_ADMIN` được đi từ scope Platform sang scope Tenant. Quản trị viên Platform không được mời trực tiếp `MANAGER`, `STAFF` hoặc `RESIDENT`.
 - Các lời mời trong scope Tenant phải giữ nguyên `TenantId`; người gửi không được mời người dùng vào tenant khác.
-- Mỗi tenant chỉ có một `TENANT_ADMIN`. Chưa đặt giới hạn một người cho các role `MANAGER`, `STAFF` và `RESIDENT`.
+- Mỗi tenant chỉ có một `TENANT_ADMIN` và tối đa một Quản lý hoạt động với role `MANAGER`. Các role `STAFF` và `RESIDENT` vẫn có thể có nhiều người.
 - Role đích được backend suy ra từ loại endpoint/người gửi; không nhận và tin `RoleCode` do client tùy ý gửi.
 - Ma trận trên là ràng buộc nghiệp vụ nhạy cảm, phải kiểm tra tại service cùng với permission và tenant context; không chỉ dựa vào việc ẩn nút trên UI hoặc permission mặc định trong seed.
 

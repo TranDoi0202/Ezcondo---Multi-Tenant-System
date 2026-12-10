@@ -6,8 +6,11 @@ using EzCondo.BackEndServer.Data.Enums;
 using EzCondo.BackEndServer.Infrastructure.Authentication;
 using EzCondo.BackEndServer.Infrastructure.Notifications;
 using EzCondo.BackEndServer.Services.Staff;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Data.Common;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
@@ -135,8 +138,11 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 				.ToHashSet();
 
 			var attendancePeriod = new DateTimeOffset(
-				periodFrom.ToDateTime(TimeOnly.MinValue),
-				TimeSpan.FromHours(7));
+				periodFrom.ToDateTime(
+					TimeOnly.MinValue,
+					DateTimeKind.Unspecified),
+				TimeSpan.FromHours(7))
+				.ToUniversalTime();
 
 			var timesheets = await dbcontext.StaffTimeSheets
 				.AsNoTracking()
@@ -786,8 +792,10 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 			try
 			{
 				payroll.Status = PayrollStatusEnum.Pending_approval;
+				payroll.SubmittedByManagerId = managerId;
+				payroll.SubmittedAt = submittedAt;
 
-				foreach(var detail in payroll.PayrollDetails)
+				foreach (var detail in payroll.PayrollDetails)
 				{
 					detail.Status = 
 						PayrollDetailStatusEnum.SubmittedForOwnerApproval;
@@ -824,8 +832,9 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 							PayloadJson = payload,
 							ReferenceType = "payroll",
 							ReferenceId = payroll.Id,
-							IdempotencyKey = $"payroll:{payroll.Id}:" +
-											$"submitted_for_approval",
+							IdempotencyKey =
+								$"payroll:{payroll.Id}:" +
+								$"submitted_for_approval:{ownerId}",
 							CreatedAt = submittedAt
 						});
 				}
@@ -1098,6 +1107,521 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 					draftPublishedAt));
 		}
 
+		public async Task<PayrollApproveResult> ApproveAsync(
+			Guid payrollId,
+			ApprovePayrollRequest request,
+			CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(request);
+
+			if (payrollId == Guid.Empty ||
+				request.ExpectedPayrollVersion <= 0)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.InvalidRequest);
+			}
+
+			if (!TryGetTenantIdentity(
+				out var ownerId,
+				out var tenantId))
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.InvalidIdentity);
+			}
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(
+					x =>
+						x.Id == tenantId &&
+						(
+							x.Status == TenantStatusEnum.Trial ||
+							x.Status == TenantStatusEnum.Active),
+					cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.TenantNotOperational);
+			}
+
+			var isTenantAdmin = await dbcontext.Users
+				.AsNoTracking()
+				.Where(x =>
+					x.Id == ownerId &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted &&
+					x.Status == UserStatusEnum.Active)
+				.AnyAsync(x =>
+					dbcontext.UserRoles.Any(role =>
+						role.UserId == x.Id &&
+						role.TenantId == tenantId &&
+						role.Scope == RoleScopeEnum.Tenant &&
+						role.RevokedAt == null &&
+						!role.Role.IsDeleted &&
+						role.Role.Scope == RoleScopeEnum.Tenant &&
+						role.Role.TenantId == tenantId &&
+						role.Role.Code == DbInitializer.TenantAdminRoleCode),
+					cancellationToken);
+
+			if (!isTenantAdmin)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.InvalidIdentity);
+			}
+
+			var payroll = await dbcontext.Payrolls
+				.Include(x => x.PayrollDetails)
+				.SingleOrDefaultAsync(
+					x =>
+						x.Id == payrollId &&
+						x.TenantId == tenantId &&
+						!x.IsDeleted,
+					cancellationToken);
+
+			if (payroll is null)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.PayrollNotFound);
+			}
+
+			if (payroll.Status == PayrollStatusEnum.Approved)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.PayrollAlreadyApproved);
+			}
+
+			if (payroll.Status != PayrollStatusEnum.Pending_approval)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.PayrollNotPendingApproval);
+			}
+
+			if (request.ExpectedPayrollVersion != payroll.Version)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.VersionConflict);
+			}
+
+			if (payroll.PayrollDetails.Count == 0 ||
+				payroll.PayrollDetails.Any(detail =>
+					detail.TenantId != tenantId ||
+					detail.PayrollId != payroll.Id ||
+					detail.Status !=
+						PayrollDetailStatusEnum.SubmittedForOwnerApproval))
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.DetailsNotSubmittedForApproval);
+			}
+
+			var managerId =
+				payroll.SubmittedByManagerId ??
+				payroll.CreatedBy;
+
+			var managerExists = await dbcontext.Users
+				.AsNoTracking()
+				.Where(x =>
+					x.Id == managerId &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted &&
+					x.Status == UserStatusEnum.Active)
+				.AnyAsync(x =>
+					dbcontext.UserRoles.Any(role =>
+						role.UserId == x.Id &&
+						role.TenantId == tenantId &&
+						role.Scope == RoleScopeEnum.Tenant &&
+						role.RevokedAt == null &&
+						!role.Role.IsDeleted &&
+						role.Role.Scope == RoleScopeEnum.Tenant &&
+						role.Role.TenantId == tenantId &&
+						role.Role.Code == DbInitializer.ManagerRoleCode),
+					cancellationToken);
+
+			if (!managerExists)
+			{
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.ManagerRecipientNotFound);
+			}
+
+			var approvedAt = DateTimeOffset.UtcNow;
+
+			await using var transaction =
+				await dbcontext.Database.BeginTransactionAsync(
+					cancellationToken);
+
+			try
+			{
+				payroll.Status = PayrollStatusEnum.Approved;
+				payroll.ApprovedByOwnerId = ownerId;
+				payroll.ApprovedAt = approvedAt;
+				payroll.Version++;
+
+				foreach (var detail in payroll.PayrollDetails)
+				{
+					detail.Status = PayrollDetailStatusEnum.Approved;
+				}
+
+				var payload = JsonSerializer.SerializeToDocument(
+					new
+					{
+						PayrollId = payroll.Id,
+						TenantId = tenantId,
+						PayrollMonth = payroll.PayrollMonth,
+						ApprovedByOwnerId = ownerId,
+						ApprovedAt = approvedAt,
+						PayrollVersion = payroll.Version
+					});
+
+				notificationService.Add(
+					new Notification
+					{
+						Id = Guid.NewGuid(),
+						TenantId = tenantId,
+						RecipientUserId = managerId,
+						ActorUserId = ownerId,
+						Scope = NotificationScope.Tenant,
+						Type = NotificationTypes.PayrollApproved,
+						Title = "Kỳ lương đã được phê duyệt",
+						Body =
+							$"Kỳ lương tháng " +
+							$"{payroll.PayrollMonth:MM/yyyy} " +
+							$"đã được Chủ chung cư phê duyệt.",
+						PayloadJson = payload,
+						ReferenceType = "payroll",
+						ReferenceId = payroll.Id,
+						IdempotencyKey =
+							$"payroll:{payroll.Id}:approved:{managerId}",
+						CreatedAt = approvedAt
+					});
+
+				await dbcontext.SaveChangesAsync(cancellationToken);
+
+				await transaction.CommitAsync(cancellationToken);
+
+				return PayrollApproveResult.Success(
+					new PayrollApprovedResponse(
+						payroll.Id,
+						payroll.TenantId,
+						payroll.PayrollMonth,
+						payroll.Status,
+						payroll.PayrollDetails.Count,
+						payroll.Netpay,
+						ownerId,
+						approvedAt,
+						payroll.Version,
+						managerId,
+						true));
+			}
+			catch (DbUpdateConcurrencyException ex)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+
+				logger.LogWarning(
+					ex,
+					"Xung đột khi duyệt kỳ lương {PayrollId}.",
+					payrollId);
+
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.VersionConflict);
+			}
+			catch (DbUpdateException ex)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+
+				logger.LogError(
+					ex,
+					"Không thể lưu trạng thái duyệt kỳ lương {PayrollId}.",
+					payrollId);
+
+				return PayrollApproveResult.Failed(
+					PayrollApproveFailure.PersistenceFailure);
+			}
+		}
+
+		public async Task<PayrollListResult> ListAsync(
+			GetPayrollListRequest request,
+			CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(request);
+
+			const int maxPageSize = 100;
+
+			if (request.Status.HasValue &&
+				!Enum.IsDefined<PayrollStatusEnum>(request.Status.Value))
+			{
+				return PayrollListResult.Failed(
+					PayrollReadFailure.InvalidRequest);
+			}
+
+			if (request.PageNumber < 1 ||
+				request.PageSize < 1 ||
+				request.PageSize > maxPageSize ||
+				request.Year is < 2000 or > 2100 ||
+				request.Month is < 1 or > 12)
+			{
+				return PayrollListResult.Failed(
+					PayrollReadFailure.InvalidRequest);
+			}
+
+			if (!TryGetTenantIdentity(
+				out var userId,
+				out var tenantId))
+			{
+				return PayrollListResult.Failed(
+					PayrollReadFailure.InvalidIdentity);
+			}
+
+			var activeUser = await dbcontext.Users
+				.AsNoTracking()
+				.AnyAsync(
+					x =>
+						x.Id == userId &&
+						x.TenantId == tenantId &&
+						!x.IsDeleted &&
+						x.Status == UserStatusEnum.Active,
+					cancellationToken);
+
+			if (!activeUser)
+			{
+				return PayrollListResult.Failed(
+					PayrollReadFailure.InvalidIdentity);
+			}
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(
+					x =>
+						x.Id == tenantId &&
+						(
+							x.Status == TenantStatusEnum.Trial ||
+							x.Status == TenantStatusEnum.Active),
+					cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return PayrollListResult.Failed(
+					PayrollReadFailure.TenantNotOperational);
+			}
+
+			try
+			{
+				var query = dbcontext.Payrolls
+					.AsNoTracking()
+					.Where(x =>
+						x.TenantId == tenantId &&
+						!x.IsDeleted);
+
+				if (request.Year.HasValue)
+				{
+					query = query.Where(x =>
+						x.PayrollMonth.Year == request.Year.Value);
+				}
+
+				if (request.Month.HasValue)
+				{
+					query = query.Where(x =>
+						x.PayrollMonth.Month == request.Month.Value);
+				}
+
+				if (request.Status.HasValue)
+				{
+					query = query.Where(x =>
+						x.Status == request.Status.Value);
+				}
+
+				var totalCount = await query.CountAsync(
+					cancellationToken);
+
+				var totalPages = totalCount == 0
+					? 0
+					: (int)Math.Ceiling(
+						totalCount / (double)request.PageSize);
+
+				var skip = (long)(request.PageNumber - 1)
+					* request.PageSize;
+
+				if (skip > int.MaxValue)
+				{
+					return PayrollListResult.Failed(
+						PayrollReadFailure.InvalidRequest);
+				}
+
+				var rows = await query
+					.OrderByDescending(x => x.PayrollMonth)
+					.ThenByDescending(x => x.CreatedAt)
+					.Skip((int)skip)
+					.Take(request.PageSize)
+					.Select(x => new PayrollListItemResponse(
+						x.Id,
+						x.Title,
+						x.PayrollMonth,
+						x.PaymentDate,
+						x.Status,
+						x.Version,
+						x.PayrollDetails.Count,
+						x.Netpay,
+						x.CreatedAt,
+						x.SubmittedAt,
+						x.ApprovedAt,
+						x.PublishedAt))
+					.ToListAsync(cancellationToken);
+
+				return PayrollListResult.Success(
+					new PayrollListResponse(
+						request.PageNumber,
+						request.PageSize,
+						totalCount,
+						totalPages,
+						rows));
+			}
+			catch (DbException ex)
+			{
+				logger.LogError(
+					ex,
+					"Không thể đọc danh sách kỳ lương tenant {TenantId}.",
+					tenantId);
+
+				return PayrollListResult.Failed(
+					PayrollReadFailure.PersistenceFailure);
+			}
+		}
+
+		public async Task<PayrollReadResult> GetAsync(
+	Guid payrollId,
+	CancellationToken cancellationToken = default)
+		{
+			if (payrollId == Guid.Empty)
+			{
+				return PayrollReadResult.Failed(
+					PayrollReadFailure.InvalidRequest);
+			}
+
+			if (!TryGetTenantIdentity(
+				out var userId,
+				out var tenantId))
+			{
+				return PayrollReadResult.Failed(
+					PayrollReadFailure.InvalidIdentity);
+			}
+
+			var activeUser = await dbcontext.Users
+				.AsNoTracking()
+				.AnyAsync(
+					x =>
+						x.Id == userId &&
+						x.TenantId == tenantId &&
+						!x.IsDeleted &&
+						x.Status == UserStatusEnum.Active,
+					cancellationToken);
+
+			if (!activeUser)
+			{
+				return PayrollReadResult.Failed(
+					PayrollReadFailure.InvalidIdentity);
+			}
+
+			var tenantOperational = await dbcontext.Tenants
+				.AsNoTracking()
+				.AnyAsync(
+					x =>
+						x.Id == tenantId &&
+						(
+							x.Status == TenantStatusEnum.Trial ||
+							x.Status == TenantStatusEnum.Active),
+					cancellationToken);
+
+			if (!tenantOperational)
+			{
+				return PayrollReadResult.Failed(
+					PayrollReadFailure.TenantNotOperational);
+			}
+
+			try
+			{
+				var payroll = await dbcontext.Payrolls
+					.AsNoTracking()
+					.Include(x => x.PayrollDetails)
+					.SingleOrDefaultAsync(
+						x =>
+							x.Id == payrollId &&
+							x.TenantId == tenantId &&
+							!x.IsDeleted,
+						cancellationToken);
+
+				if (payroll is null)
+				{
+					return PayrollReadResult.Failed(
+						PayrollReadFailure.PayrollNotFound);
+				}
+
+				var details = payroll.PayrollDetails
+					.OrderBy(x => x.StaffFullNameSnapshot)
+					.ThenBy(x => x.StaffReceive)
+					.Select(x =>
+						new PayrollDetailReadResponse(
+							x.Id,
+							x.StaffReceive,
+							x.StaffFullNameSnapshot,
+							x.StaffEmailSnapshot,
+							x.Status,
+							x.BaseSalary,
+							x.StandardDailySalary,
+							x.StandardWorkingDay,
+							x.PaidLeaveDay,
+							x.UnpaidLeaveDay,
+							x.AdditionalWorkingDayAmount,
+							x.UnpaidLeaveDeduction,
+							x.Allowance,
+							x.Deduction,
+							x.BonusAmount,
+							x.PenaltyAmount,
+							x.OvertimeWeekendDays,
+							x.OvertimeHolidayDays,
+							x.NetAmount,
+							x.ManagerNote,
+							x.EmployeeNote))
+					.ToList();
+
+				var response = new PayrollReadResponse(
+					payroll.Id,
+					payroll.TenantId,
+					payroll.Title,
+					payroll.PayrollMonth,
+					payroll.PeriodFrom,
+					payroll.PeriodTo,
+					payroll.PaymentDate,
+					payroll.Status,
+					payroll.Version,
+					payroll.TotalBaseSalary,
+					payroll.TotalAllowance,
+					payroll.TotalBonus,
+					payroll.TotalDeduction,
+					payroll.TotalPenalty,
+					payroll.TotalAdditionalWorkingDayAmount,
+					payroll.Netpay,
+					payroll.CreatedBy,
+					payroll.CreatedAt,
+					payroll.SubmittedByManagerId,
+					payroll.SubmittedAt,
+					payroll.ApprovedByOwnerId,
+					payroll.ApprovedAt,
+					payroll.PublishedAt,
+					details);
+
+				return PayrollReadResult.Success(response);
+			}
+			catch (DbException ex)
+			{
+				logger.LogError(
+					ex,
+					"Không thể đọc kỳ lương {PayrollId}.",
+					payrollId);
+
+				return PayrollReadResult.Failed(
+					PayrollReadFailure.PersistenceFailure);
+			}
+		}
+
 		private static bool IsValidRequest(
 			UpdatePayrollDetailRequest request,
 			int totalDaysInThisMonth)
@@ -1124,7 +1648,7 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 			var principal = httpContextAccessor
 				.HttpContext?
 				.User;
-
+			
 			return
 				Guid.TryParse(
 					principal?.FindFirstValue(

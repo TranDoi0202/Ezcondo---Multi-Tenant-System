@@ -7,6 +7,8 @@
 		LockedOut,
 		AccountUnavailable,
 		TenantUnavailable,
-		NoActiveRole
+		NoActiveRole,
+		TenantSelectionInvalid,
+		InvalidRefreshToken
 	}
 }

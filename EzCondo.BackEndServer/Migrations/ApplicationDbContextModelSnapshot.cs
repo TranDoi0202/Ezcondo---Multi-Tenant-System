@@ -27,8 +27,6 @@ namespace EzCondo.BackEndServer.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "identity", "user_status_enum", new[] { "active", "locked", "inviting" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "payment_request_status", new[] { "pending", "underpaid", "paid", "cancelled", "expired", "failed" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "payment_transaction_status", new[] { "received", "verified", "rejected" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "payout_batch_status", new[] { "created", "submitting", "processing", "partially_succeeded", "succeeded", "failed", "cancelled" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "payout_item_status_enum", new[] { "created", "processing", "succeeded", "failed", "cancelled" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "processing_status_enum", new[] { "received", "processing", "succeeded", "failed" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "payment", "provider_owner_scope", new[] { "platform", "tenant" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "platform", "subscription_invoice_status", new[] { "draft", "issued", "partially_paid", "paid", "overdue", "cancelled" });
@@ -37,18 +35,16 @@ namespace EzCondo.BackEndServer.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "platform", "subscription_status_enum", new[] { "trial", "active", "past_due", "cancelled", "expired" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "platform", "tenant_status_enum", new[] { "trial", "active", "suspended", "expired", "closed" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "security", "role_scope_enum", new[] { "platform", "tenant" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "apartment_occupancy_status_enum", new[] { "available", "occupied", "maintenance" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "apartment_occupancy_status_enum", new[] { "available", "contracted", "resident_assigned", "maintenance" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "complaint_status_enum", new[] { "submitted", "acknowledged", "rejected", "resolved" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "invitation_status_enum", new[] { "accepted", "sent", "revoked", "expired", "pending_delivery" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "invoice_payment_attempt_status", new[] { "pending", "partially_paid", "paid", "cancelled", "failed" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "payroll_detail_status_enum", new[] { "draft", "employee_review", "employee_confirmed", "needs_manager_revision", "submitted_for_owner_approval", "approved", "rejected" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "payroll_disbursement_item_status", new[] { "ready", "processing", "succeeded", "failed" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "payroll_disbursement_status", new[] { "ready", "issuing", "processing", "partially_succeeded", "succeeded", "failed" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "payroll_status_enum", new[] { "draft", "pending_approval", "approved", "rejected", "published" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "service_kind_enum", new[] { "fixed_charge", "optional_facility" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "service_status_enum", new[] { "active", "inactive" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "tenant_invoice_status", new[] { "draft", "pending_approval", "approved", "rejected", "published", "paid", "unpaid" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "tenant_management_report_status_enum", new[] { "draft", "submitted" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "tenant_management_report_status_enum", new[] { "draft", "submitted", "approved" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "utility_type_enum", new[] { "electricity", "water" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tenant", "vehicle_type_enum", new[] { "bicycle", "motorbike", "car" });
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
@@ -57,6 +53,139 @@ namespace EzCondo.BackEndServer.Migrations
             modelBuilder.HasSequence("payment_order_code_seq", "payment");
 
             modelBuilder.HasSequence("subscription_invoice_no_seq", "platform");
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<Guid?>("ReplacedByTokenId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaced_by_token_id");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("revocation_reason");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<RoleScopeEnum>("Scope")
+                        .HasColumnType("security.role_scope_enum")
+                        .HasColumnName("scope");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacedByTokenId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_refresh_tokens_token_hash");
+
+                    b.HasIndex("SessionId", "RevokedAt", "ExpiresAt")
+                        .HasDatabaseName("ix_refresh_tokens_session_active");
+
+                    b.HasIndex("TenantId", "Scope", "ExpiresAt")
+                        .HasDatabaseName("ix_refresh_tokens_scope_expiry");
+
+                    b.HasIndex("UserId", "RevokedAt", "ExpiresAt")
+                        .HasDatabaseName("ix_refresh_tokens_user_active");
+
+                    b.ToTable("refresh_tokens", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_refresh_tokens_expiry", "expires_at > created_at");
+
+                            t.HasCheckConstraint("ck_refresh_tokens_scope_tenant", "(scope = 'platform'::security.role_scope_enum AND tenant_id IS NULL) OR (scope = 'tenant'::security.role_scope_enum AND tenant_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.PasswordChangeChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_password_change_challenges_token_hash");
+
+                    b.HasIndex("UserId", "UsedAt", "ExpiresAt")
+                        .HasDatabaseName("ix_password_change_challenges_active");
+
+                    b.ToTable("password_change_challenges", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_password_change_challenges_expiry", "expires_at > created_at");
+                        });
+                });
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", b =>
                 {
@@ -218,8 +347,8 @@ namespace EzCondo.BackEndServer.Migrations
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique()
-                        .HasDatabaseName("ux_users_normalized_email")
-                        .HasFilter("normalized_email IS NOT NULL");
+                        .HasDatabaseName("ux_users_platform_normalized_email")
+                        .HasFilter("tenant_id IS NULL AND normalized_email IS NOT NULL");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
@@ -233,6 +362,11 @@ namespace EzCondo.BackEndServer.Migrations
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_users_tenant")
                         .HasFilter("tenant_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "NormalizedEmail")
+                        .IsUnique()
+                        .HasDatabaseName("ux_users_tenant_normalized_email")
+                        .HasFilter("tenant_id IS NOT NULL AND normalized_email IS NOT NULL");
 
                     b.HasIndex("TenantId", "Status", "StaffStatus")
                         .HasDatabaseName("ix_users_tenant_staff_status")
@@ -664,230 +798,6 @@ namespace EzCondo.BackEndServer.Migrations
                         });
                 });
 
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutBatch", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("char(3)")
-                        .HasDefaultValue("VND")
-                        .HasColumnName("currency");
-
-                    b.Property<decimal?>("EstimatedFee")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("estimated_fee");
-
-                    b.Property<string>("IdempotencyKey")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("idempotency_key");
-
-                    b.Property<DateTimeOffset?>("LastSyncedAt")
-                        .HasColumnType("timestamptz")
-                        .HasColumnName("last_synced_at");
-
-                    b.Property<Guid>("ProviderAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("provider_account_id");
-
-                    b.Property<string>("ProviderPayload")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("provider_payload")
-                        .HasDefaultValueSql("'{}'::jsonb");
-
-                    b.Property<string>("ProviderPayoutId")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("provider_payout_id");
-
-                    b.Property<string>("ProviderStatus")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("provider_status");
-
-                    b.Property<string>("ReferenceId")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("reference_id");
-
-                    b.Property<PayoutBatchStatus>("Status")
-                        .HasColumnType("payment.payout_batch_status")
-                        .HasColumnName("status");
-
-                    b.Property<decimal>("TotalAmount")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("total_amount");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProviderAccountId", "Id")
-                        .IsUnique();
-
-                    b.HasIndex("ProviderAccountId", "IdempotencyKey")
-                        .IsUnique();
-
-                    b.HasIndex("ProviderAccountId", "ProviderPayoutId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_payout_batches_provider_id")
-                        .HasFilter("provider_payout_id IS NOT NULL");
-
-                    b.HasIndex("ProviderAccountId", "ReferenceId")
-                        .IsUnique();
-
-                    b.HasIndex("ProviderAccountId", "Status", "LastSyncedAt")
-                        .HasDatabaseName("ix_payout_batches_reconciliation")
-                        .HasFilter("status IN ('submitting', 'processing', 'partially_succeeded')");
-
-                    b.ToTable("payout_batches", "payment");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<decimal>("Amount")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("char(3)")
-                        .HasDefaultValue("VND")
-                        .HasColumnName("currency");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("description");
-
-                    b.Property<byte[]>("DestinationAccountCiphertext")
-                        .IsRequired()
-                        .HasColumnType("bytea")
-                        .HasColumnName("destination_account_ciphertext");
-
-                    b.Property<string>("DestinationAccountLast4")
-                        .IsRequired()
-                        .HasMaxLength(4)
-                        .HasColumnType("character varying(4)")
-                        .HasColumnName("destination_account_last4");
-
-                    b.Property<string>("DestinationAccountName")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("destination_account_name");
-
-                    b.Property<string>("DestinationBin")
-                        .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
-                        .HasColumnName("destination_bin");
-
-                    b.Property<string>("FailureCode")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("failure_code");
-
-                    b.Property<string>("FailureMessage")
-                        .HasColumnType("text")
-                        .HasColumnName("failure_message");
-
-                    b.Property<Guid>("PayoutBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payout_batch_id");
-
-                    b.Property<Guid>("ProviderAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("provider_account_id");
-
-                    b.Property<string>("ProviderStatus")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("provider_status");
-
-                    b.Property<string>("ProviderTransactionId")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("provider_transaction_id");
-
-                    b.Property<string>("ReferenceId")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("reference_id");
-
-                    b.Property<PayoutItemStatusEnum>("Status")
-                        .HasColumnType("payment.payout_item_status_enum")
-                        .HasColumnName("status");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProviderAccountId", "Id")
-                        .IsUnique();
-
-                    b.HasIndex("ProviderAccountId", "ProviderTransactionId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_payout_items_provider_transaction")
-                        .HasFilter("provider_transaction_id IS NOT NULL");
-
-                    b.HasIndex("ProviderAccountId", "PayoutBatchId", "ReferenceId")
-                        .IsUnique();
-
-                    b.HasIndex("ProviderAccountId", "PayoutBatchId", "Status")
-                        .HasDatabaseName("ix_payout_items_batch_status");
-
-                    b.ToTable("payout_items", "payment", t =>
-                        {
-                            t.HasCheckConstraint("ck_payout_items_amount", "(amount > 0)");
-
-                            t.HasCheckConstraint("ck_payout_items_currency", "(currency = 'VND')");
-
-                            t.HasCheckConstraint("ck_payout_items_failure", "status <> 'failed' OR failure_message IS NOT NULL OR failure_code IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_payout_items_last4", "(destination_account_last4 ~ '^[0-9]{4}$')");
-                        });
-                });
-
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1057,6 +967,63 @@ namespace EzCondo.BackEndServer.Migrations
                         {
                             t.HasCheckConstraint("ck_subscription_allocation_amount", "(amount_applied > 0)");
                         });
+                });
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.PlatformDashboardSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("DataThrough")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("data_through");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("SnapshotKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("snapshot_key");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("WindowEnd")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("window_end");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("window_start");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DataThrough")
+                        .HasDatabaseName("ix_dashboard_snapshots_data_through");
+
+                    b.HasIndex("SnapshotKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_dashboard_snapshots_key");
+
+                    b.ToTable("dashboard_snapshots", "platform");
                 });
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Subscription", b =>
@@ -2147,6 +2114,62 @@ namespace EzCondo.BackEndServer.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.AttendanceQrSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedByManagerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_manager_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "BusinessDate", "ExpiresAt");
+
+                    b.ToTable("attendance_qr_sessions", "tenant");
+                });
+
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Complaint", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2807,6 +2830,14 @@ namespace EzCondo.BackEndServer.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedByOwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_owner_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2861,6 +2892,14 @@ namespace EzCondo.BackEndServer.Migrations
                         .HasColumnType("tenant.payroll_status_enum")
                         .HasColumnName("status");
 
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid?>("SubmittedByManagerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_manager_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2910,7 +2949,11 @@ namespace EzCondo.BackEndServer.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApprovedByOwnerId");
+
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("SubmittedByManagerId");
 
                     b.HasIndex("TenantId", "PayrollMonth")
                         .IsUnique()
@@ -2954,6 +2997,14 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Property<decimal>("Deduction")
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("deduction");
+
+                    b.Property<DateTimeOffset?>("EmployeeConfirmedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("employee_confirmed_at");
+
+                    b.Property<Guid?>("EmployeeConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_confirmed_by");
 
                     b.Property<string>("EmployeeNote")
                         .HasColumnType("text")
@@ -3031,6 +3082,8 @@ namespace EzCondo.BackEndServer.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("TenantId", "Id");
+
                     b.HasIndex("StaffReceive");
 
                     b.HasIndex("TenantId", "PayrollId", "StaffReceive")
@@ -3057,207 +3110,6 @@ namespace EzCondo.BackEndServer.Migrations
                             t.HasCheckConstraint("ck_payroll_details_penalty_non_negative", "penalty_amount >= 0");
 
                             t.HasCheckConstraint("ck_payroll_details_unpaid_leave_deduction_non_negative", "unpaid_leave_deduction >= 0");
-                        });
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursement", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<DateTimeOffset>("ApprovedAt")
-                        .HasColumnType("timestamptz")
-                        .HasColumnName("approved_at");
-
-                    b.Property<Guid>("ApprovedByUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("approved_by_user_id");
-
-                    b.Property<byte[]>("ApprovedContentHash")
-                        .IsRequired()
-                        .HasColumnType("bytea")
-                        .HasColumnName("approved_content_hash");
-
-                    b.Property<int>("ApprovedPayrollVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("approved_payroll_version");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<Guid>("GatewayAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("gateway_account_id");
-
-                    b.Property<Guid?>("GatewayPayoutBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("gateway_payout_batch_id");
-
-                    b.Property<DateTimeOffset?>("IssuedAt")
-                        .HasColumnType("timestamptz")
-                        .HasColumnName("issued_at");
-
-                    b.Property<Guid?>("IssuedByUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("issued_by_user_id");
-
-                    b.Property<Guid>("PayrollId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payroll_id");
-
-                    b.Property<PayrollDisbursementStatus>("Status")
-                        .HasColumnType("tenant.payroll_disbursement_status")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<decimal>("TotalAmount")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("total_amount");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ApprovedByUserId");
-
-                    b.HasIndex("IssuedByUserId");
-
-                    b.HasIndex("GatewayAccountId", "GatewayPayoutBatchId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_payroll_disbursement_gateway_batch")
-                        .HasFilter("gateway_payout_batch_id IS NOT NULL");
-
-                    b.HasIndex("TenantId", "Id")
-                        .IsUnique();
-
-                    b.HasIndex("TenantId", "PayrollId", "ApprovedPayrollVersion")
-                        .IsUnique();
-
-                    b.HasIndex("TenantId", "Status", "CreatedAt")
-                        .HasDatabaseName("ix_payroll_disbursement_status");
-
-                    b.ToTable("payroll_disbursements", "tenant", t =>
-                        {
-                            t.HasCheckConstraint("ck_payroll_disbursement_amount", "(total_amount > 0)");
-
-                            t.HasCheckConstraint("ck_payroll_disbursement_hash", "(octet_length(approved_content_hash) = 32)");
-
-                            t.HasCheckConstraint("ck_payroll_disbursement_issued", "((issued_at IS NULL AND issued_by_user_id IS NULL) OR (issued_at IS NOT NULL AND issued_by_user_id IS NOT NULL))");
-
-                            t.HasCheckConstraint("ck_payroll_disbursement_status_issued", "status = 'ready' OR issued_at IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_payroll_disbursement_version", "(approved_payroll_version > 0)");
-                        });
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursementItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<decimal>("Amount")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<byte[]>("DestinationAccountCiphertext")
-                        .IsRequired()
-                        .HasColumnType("bytea")
-                        .HasColumnName("destination_account_ciphertext");
-
-                    b.Property<string>("DestinationAccountLast4")
-                        .IsRequired()
-                        .HasMaxLength(4)
-                        .HasColumnType("character varying(4)")
-                        .HasColumnName("destination_account_last4");
-
-                    b.Property<string>("DestinationBin")
-                        .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
-                        .HasColumnName("destination_bin");
-
-                    b.Property<Guid>("GatewayAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("gateway_account_id");
-
-                    b.Property<Guid?>("GatewayPayoutItemId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("gateway_payout_item_id");
-
-                    b.Property<Guid>("PayrollDetailId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payroll_detail_id");
-
-                    b.Property<Guid>("PayrollDisbursementId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payroll_disbursement_id");
-
-                    b.Property<string>("RecipientNameSnapshot")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("recipient_name_snapshot");
-
-                    b.Property<Guid>("StaffUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("staff_user_id");
-
-                    b.Property<PayrollDisbursementItemStatus>("Status")
-                        .HasColumnType("tenant.payroll_disbursement_item_status")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StaffUserId");
-
-                    b.HasIndex("GatewayAccountId", "GatewayPayoutItemId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_payroll_item_gateway")
-                        .HasFilter("gateway_payout_item_id IS NOT NULL");
-
-                    b.HasIndex("TenantId", "PayrollDetailId");
-
-                    b.HasIndex("TenantId", "PayrollDisbursementId", "PayrollDetailId")
-                        .IsUnique();
-
-                    b.HasIndex("TenantId", "PayrollDisbursementId", "Status")
-                        .HasDatabaseName("ix_payroll_item_status");
-
-                    b.ToTable("payroll_disbursement_items", "tenant", t =>
-                        {
-                            t.HasCheckConstraint("ck_payroll_item_amount", "(amount > 0)");
                         });
                 });
 
@@ -3389,6 +3241,73 @@ namespace EzCondo.BackEndServer.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.StaffAttendanceRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateOnly>("AttendanceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("attendance_date");
+
+                    b.Property<Guid>("AttendanceQrSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attendance_qr_session_id");
+
+                    b.Property<DateTimeOffset>("CheckInAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("check_in_at");
+
+                    b.Property<Guid>("ClientRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_request_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttendanceQrSessionId");
+
+                    b.HasIndex("StaffId");
+
+                    b.HasIndex("TenantId", "AttendanceDate");
+
+                    b.HasIndex("TenantId", "StaffId", "AttendanceDate")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "StaffId", "ClientRequestId")
+                        .IsUnique();
+
+                    b.ToTable("staff_attendance_records", "tenant");
+                });
+
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.StaffTimeSheet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3515,6 +3434,12 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Property<int?>("ActualResidentCount")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamptz");
+
+                    b.Property<Guid?>("ApprovedByOwnerId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("AsOf")
                         .HasColumnType("timestamptz");
 
@@ -3628,6 +3553,8 @@ namespace EzCondo.BackEndServer.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApprovedByOwnerId");
+
                     b.HasIndex("CreatedByManagerId");
 
                     b.HasIndex("SubmittedByManagerId");
@@ -3692,6 +3619,75 @@ namespace EzCondo.BackEndServer.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.TenantOperationsDashboardSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTimeOffset>("DataThrough")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("data_through");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<int>("PeriodQuarter")
+                        .HasColumnType("integer")
+                        .HasColumnName("period_quarter");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<int>("PeriodYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("period_year");
+
+                    b.Property<string>("SnapshotKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("snapshot_key");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DataThrough")
+                        .HasDatabaseName("ix_operations_dashboard_snapshot_data_through");
+
+                    b.HasIndex("TenantId", "SnapshotKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_operations_dashboard_snapshot_tenant_key");
+
+                    b.ToTable("operations_dashboard_snapshots", "tenant");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
@@ -3754,6 +3750,50 @@ namespace EzCondo.BackEndServer.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("user_tokens", "identity");
+                });
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.RefreshToken", b =>
+                {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.RefreshToken", "ReplacedByToken")
+                        .WithMany()
+                        .HasForeignKey("ReplacedByTokenId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ReplacedByToken");
+
+                    b.Navigation("Tenant");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.PasswordChangeChallenge", b =>
+                {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", b =>
@@ -3840,37 +3880,6 @@ namespace EzCondo.BackEndServer.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("PaymentRequest");
-
-                    b.Navigation("ProviderAccount");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutBatch", b =>
-                {
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", "ProviderAccount")
-                        .WithMany("PayoutBatchs")
-                        .HasForeignKey("ProviderAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ProviderAccount");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutItem", b =>
-                {
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", "ProviderAccount")
-                        .WithMany("PayoutItems")
-                        .HasForeignKey("ProviderAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutBatch", "PayoutBatch")
-                        .WithMany("PayoutItems")
-                        .HasForeignKey("ProviderAccountId", "PayoutBatchId")
-                        .HasPrincipalKey("ProviderAccountId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("PayoutBatch");
 
                     b.Navigation("ProviderAccount");
                 });
@@ -4263,6 +4272,17 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.AttendanceQrSession", b =>
+                {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Complaint", b =>
                 {
                     b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "Resident")
@@ -4564,11 +4584,21 @@ namespace EzCondo.BackEndServer.Migrations
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Payroll", b =>
                 {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByOwnerId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "ManagerCreated")
                         .WithMany("Payrolls")
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByManagerId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
                         .WithMany("Payrolls")
@@ -4605,110 +4635,6 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("Payroll");
 
                     b.Navigation("Staff");
-
-                    b.Navigation("Tenant");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursement", b =>
-                {
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "ApprovedByUser")
-                        .WithMany("ApprovedBy")
-                        .HasForeignKey("ApprovedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", "ProviderAccount")
-                        .WithMany("PayrollDisbursements")
-                        .HasForeignKey("GatewayAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "IssuedByUser")
-                        .WithMany("IssuedBy")
-                        .HasForeignKey("IssuedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
-                        .WithMany("PayrollDisbursements")
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutBatch", "PayoutBatch")
-                        .WithMany("PayrollDisbursements")
-                        .HasForeignKey("GatewayAccountId", "GatewayPayoutBatchId")
-                        .HasPrincipalKey("ProviderAccountId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Payroll", "Payroll")
-                        .WithMany("PayrollDisbursements")
-                        .HasForeignKey("TenantId", "PayrollId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ApprovedByUser");
-
-                    b.Navigation("IssuedByUser");
-
-                    b.Navigation("PayoutBatch");
-
-                    b.Navigation("Payroll");
-
-                    b.Navigation("ProviderAccount");
-
-                    b.Navigation("Tenant");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursementItem", b =>
-                {
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", "ProviderAccount")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("GatewayAccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "StaffUser")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("StaffUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutItem", "PayoutItem")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("GatewayAccountId", "GatewayPayoutItemId")
-                        .HasPrincipalKey("ProviderAccountId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDetail", "PayrollDetail")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("TenantId", "PayrollDetailId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursement", "PayrollDisbursement")
-                        .WithMany("PayrollDisbursementItems")
-                        .HasForeignKey("TenantId", "PayrollDisbursementId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("PayoutItem");
-
-                    b.Navigation("PayrollDetail");
-
-                    b.Navigation("PayrollDisbursement");
-
-                    b.Navigation("ProviderAccount");
-
-                    b.Navigation("StaffUser");
 
                     b.Navigation("Tenant");
                 });
@@ -4765,6 +4691,33 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.StaffAttendanceRecord", b =>
+                {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaTenant.AttendanceQrSession", "AttendanceQrSession")
+                        .WithMany()
+                        .HasForeignKey("AttendanceQrSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "Staff")
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AttendanceQrSession");
+
+                    b.Navigation("Staff");
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.StaffTimeSheet", b =>
                 {
                     b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "Manager")
@@ -4794,6 +4747,11 @@ namespace EzCondo.BackEndServer.Migrations
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.TenantManagementReport", b =>
                 {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "ApprovedByOwner")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByOwnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaIdentity.User", "CreatedByManager")
                         .WithMany()
                         .HasForeignKey("CreatedByManagerId")
@@ -4815,6 +4773,8 @@ namespace EzCondo.BackEndServer.Migrations
                         .WithMany()
                         .HasForeignKey("UpdatedByManagerId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ApprovedByOwner");
 
                     b.Navigation("CreatedByManager");
 
@@ -4840,6 +4800,17 @@ namespace EzCondo.BackEndServer.Migrations
                         .IsRequired();
 
                     b.Navigation("Report");
+                });
+
+            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.TenantOperationsDashboardSnapshot", b =>
+                {
+                    b.HasOne("EzCondo.BackEndServer.Data.Entities.SchemaPlatform.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
@@ -4873,8 +4844,6 @@ namespace EzCondo.BackEndServer.Migrations
                 {
                     b.Navigation("Apartments");
 
-                    b.Navigation("ApprovedBy");
-
                     b.Navigation("ComplaintResident");
 
                     b.Navigation("ComplaintStaff");
@@ -4899,13 +4868,9 @@ namespace EzCondo.BackEndServer.Migrations
 
                     b.Navigation("InvoicePaymentAttempts");
 
-                    b.Navigation("IssuedBy");
-
                     b.Navigation("ManagerCreated");
 
                     b.Navigation("PayrollDetails");
-
-                    b.Navigation("PayrollDisbursementItems");
 
                     b.Navigation("Payrolls");
 
@@ -4946,18 +4911,6 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("SubscriptionPaymentAllocations");
                 });
 
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutBatch", b =>
-                {
-                    b.Navigation("PayoutItems");
-
-                    b.Navigation("PayrollDisbursements");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.PayoutItem", b =>
-                {
-                    b.Navigation("PayrollDisbursementItems");
-                });
-
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaPayment.ProviderAccount", b =>
                 {
                     b.Navigation("InvoicePaymentAllocations");
@@ -4969,14 +4922,6 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("PaymentTransactions");
 
                     b.Navigation("PaymentWebhookEvents");
-
-                    b.Navigation("PayoutBatchs");
-
-                    b.Navigation("PayoutItems");
-
-                    b.Navigation("PayrollDisbursementItems");
-
-                    b.Navigation("PayrollDisbursements");
 
                     b.Navigation("SubscriptionPaymentAllocations");
 
@@ -5028,10 +4973,6 @@ namespace EzCondo.BackEndServer.Migrations
                     b.Navigation("Invoices");
 
                     b.Navigation("PayrollDetails");
-
-                    b.Navigation("PayrollDisbursementItems");
-
-                    b.Navigation("PayrollDisbursements");
 
                     b.Navigation("Payrolls");
 
@@ -5102,18 +5043,6 @@ namespace EzCondo.BackEndServer.Migrations
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Payroll", b =>
                 {
                     b.Navigation("PayrollDetails");
-
-                    b.Navigation("PayrollDisbursements");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDetail", b =>
-                {
-                    b.Navigation("PayrollDisbursementItems");
-                });
-
-            modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.PayrollDisbursement", b =>
-                {
-                    b.Navigation("PayrollDisbursementItems");
                 });
 
             modelBuilder.Entity("EzCondo.BackEndServer.Data.Entities.SchemaTenant.Service", b =>

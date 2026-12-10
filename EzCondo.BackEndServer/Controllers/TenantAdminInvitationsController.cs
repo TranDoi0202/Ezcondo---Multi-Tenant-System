@@ -9,7 +9,7 @@ namespace EzCondo.BackEndServer.Controllers
 {
 	[ApiController]
 	[Authorize(Policy = AuthPolicies.PlatformTenantInvitationCreate)]
-	[Route("api/platform/tenants/{tenantId:guid}/tenant-admin-invitations")]
+	[Route("api/platform/tenants/{tenantId:guid}/tenant-admin")]
 	public sealed class TenantAdminInvitationsController(
 		IAccountInvitationWorkflowService invitationService)
 		: ControllerBase
@@ -23,10 +23,11 @@ namespace EzCondo.BackEndServer.Controllers
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
-		public async Task<ActionResult<AccountInvitationResponse>> Create(
-			[FromRoute] Guid tenantId,
-			[FromBody] CreateAccountInvitationRequest request,
-			CancellationToken cancellationToken)
+		public async Task<ActionResult<AccountInvitationResponse>> 
+			CreateTenantAdmin(
+				[FromRoute] Guid tenantId,
+				[FromBody] CreateTenantAdminRequest request,
+				CancellationToken cancellationToken)
 		{
 			if(request is null)
 			{
@@ -36,8 +37,7 @@ namespace EzCondo.BackEndServer.Controllers
 					"Dữ liệu lời mời không được để trống."));
 			}
 
-			var result = await invitationService.CreateAsync(
-				AccountInvitationOperation.PlatformToTenantAdmin,
+			var result = await invitationService.CreateTenantAdminAsync(
 				tenantId,
 				request,
 				cancellationToken);
@@ -77,7 +77,8 @@ namespace EzCondo.BackEndServer.Controllers
 					Conflict(CreateProblem(
 						StatusCodes.Status409Conflict,
 						"tenant_unavailable",
-						"Tenant hiện không hoạt động hoặc thời gian dùng thử đã hết.")),
+						"Tenant hiện không hoạt động hoặc thời gian " +
+							"dùng thử đã hết.")),
 
 
 				CreateAccountInvitationFailure.ActorNotAllowed =>//
@@ -88,9 +89,19 @@ namespace EzCondo.BackEndServer.Controllers
 						StatusCodes.Status409Conflict,
 						"account_conflict",
 						"Dữ liệu vừa được thay đổi bởi một yêu cầu khác.")),
+
+				CreateAccountInvitationFailure.TargetUserAlreadyActive =>
+					Conflict(CreateProblem(
+					StatusCodes.Status409Conflict,
+					"tenant_admin_already_exists",
+					"Tenant đã có Chủ chung cư đang hoạt động.")),
+
+				CreateAccountInvitationFailure.ActiveInvitationAlreadyExists =>
+					Conflict(CreateProblem(
+						StatusCodes.Status409Conflict,
+						"tenant_admin_invitation_already_exists",
+						"Tenant đã có lời mời Chủ chung cư đang chờ xử lý.")),
 				
-				CreateAccountInvitationFailure.TargetUserAlreadyActive or
-				CreateAccountInvitationFailure.ActiveInvitationAlreadyExists or
 				CreateAccountInvitationFailure.EmailAlreadyAssigned or
 				CreateAccountInvitationFailure.PhoneAlreadyAssigned or
 				CreateAccountInvitationFailure.CitizenIdAlreadyAssigned =>
@@ -98,12 +109,6 @@ namespace EzCondo.BackEndServer.Controllers
 						StatusCodes.Status409Conflict,
 						"account_conflict",
 						"Email, số điện thoại, CCCD hoặc lời mời đang bị trùng.")),
-
-				CreateAccountInvitationFailure.ResidentBindingRequired =>//
-					BadRequest(CreateProblem(
-						StatusCodes.Status400BadRequest,
-						"resident_binding_not_allowed",
-						"Lời mời Chủ chung cư không được gắn với căn hộ hoặc hợp đồng.")),
 
 				CreateAccountInvitationFailure.TargetRoleNotFound =>//
 					Problem(

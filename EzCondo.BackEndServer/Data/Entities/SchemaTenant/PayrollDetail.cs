@@ -55,14 +55,14 @@ public class PayrollDetail
 
 	public string? EmployeeNote { get; set; }
 
+	public Guid? EmployeeConfirmedBy { get; set; }
+
+	public DateTimeOffset? EmployeeConfirmedAt { get; set; }
+
 	public Tenant Tenant { get; set; } = null!;
 
 	public User Staff { get; set; } = null!;
 
 	public Payroll Payroll { get; set; } = null!;
 
-	public ICollection<PayrollDisbursementItem>
-		PayrollDisbursementItems
-	{ get; set; }
-		= new List<PayrollDisbursementItem>();
 }

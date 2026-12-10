@@ -35,16 +35,12 @@ namespace EzCondo.BackEndServer.Data
 			dataSourceBuilder.MapEnum<UserStatusEnum>("identity.user_status_enum");
 			dataSourceBuilder.MapEnum<InvoicePaymentAttemptStatus>("tenant.invoice_payment_attempt_status");
 			dataSourceBuilder.MapEnum<InvitationStatusEnum>("tenant.invitation_status_enum");
-			dataSourceBuilder.MapEnum<PayrollDisbursementItemStatus>("tenant.payroll_disbursement_item_status");
-			dataSourceBuilder.MapEnum<PayrollDisbursementStatus>("tenant.payroll_disbursement_status");
 			dataSourceBuilder.MapEnum<PayrollStatusEnum>("tenant.payroll_status_enum");
 			dataSourceBuilder.MapEnum<TenantInvoiceStatus>("tenant.tenant_invoice_status");
 			dataSourceBuilder.MapEnum<UtilityTypeEnum>("tenant.utility_type_enum");
 			dataSourceBuilder.MapEnum<VehicleTypeEnum>("tenant.vehicle_type_enum");
 			dataSourceBuilder.MapEnum<PaymentRequestStatus>("payment.payment_request_status");
 			dataSourceBuilder.MapEnum<PaymentTransactionStatus>("payment.payment_transaction_status");
-			dataSourceBuilder.MapEnum<PayoutBatchStatus>("payment.payout_batch_status");
-			dataSourceBuilder.MapEnum<PayoutItemStatusEnum>("payment.payout_item_status_enum");
 			dataSourceBuilder.MapEnum<ProcessingStatusEnum>("payment.processing_status_enum");
 			dataSourceBuilder.MapEnum<ProviderOwnerScope>("payment.provider_owner_scope");
 			dataSourceBuilder.MapEnum<ApartmentOccupancyStatusEnum>("tenant.apartment_occupancy_status_enum");

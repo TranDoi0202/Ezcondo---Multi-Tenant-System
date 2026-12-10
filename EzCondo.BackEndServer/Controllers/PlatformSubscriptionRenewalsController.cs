@@ -16,13 +16,13 @@ namespace EzCondo.BackEndServer.Controllers
 		ISubscriptionInvoiceService invoiceService)
 		: ControllerBase
 	{
-		[HttpGet("pending-review")]
+		[HttpGet("list-extension-request")]
 		[ProducesResponseType<PendingRenewalsResponse>(StatusCodes.Status200OK)]
 		[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
 		[ProducesResponseType(StatusCodes.Status401Unauthorized)]
-		public async Task<ActionResult<PendingRenewalsResponse>> GetPendingReview(
+		public async Task<ActionResult<PendingRenewalsResponse>> GetListExtensionRequest(
 			[FromQuery] GetPendingRenewalsRequest request,
 			CancellationToken cancellationToken)
 		{

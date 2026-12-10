@@ -203,20 +203,28 @@ namespace EzCondo.BackEndServer.Services.Invitations
 					AcceptInvitationFailure.ActiveRoleAlreadyExists);
 			}
 
-			if(role.Code == DbInitializer.TenantAdminRoleCode)
+			if (role.Code is
+				DbInitializer.TenantAdminRoleCode or
+				DbInitializer.ManagerRoleCode)
 			{
-				var tenantAdminAlreadyExists =
+				var activeRoleExists =
 					await dbcontext.UserRoles
-					.AsNoTracking()
-					.AnyAsync(
-						x =>
-							x.Scope == RoleScopeEnum.Tenant &&
-							x.TenantId == invitation.TenantId &&
-							x.RoleId == role.Id &&
-							x.RevokedAt == null,
-						cancellationToken);
+						.AsNoTracking()
+						.AnyAsync(
+							x =>
+								x.Scope == RoleScopeEnum.Tenant &&
+								x.TenantId == invitation.TenantId &&
+								x.RevokedAt == null &&
+								x.Role.Scope == RoleScopeEnum.Tenant &&
+								x.Role.TenantId == invitation.TenantId &&
+								x.Role.Code == role.Code &&
+								!x.Role.IsDeleted &&
+								x.User.TenantId == invitation.TenantId &&
+								!x.User.IsDeleted &&
+								x.User.Status == UserStatusEnum.Active,
+							cancellationToken);
 
-				if (tenantAdminAlreadyExists)
+				if (activeRoleExists)
 				{
 					return AcceptInvitationResult.Failed(
 						AcceptInvitationFailure.ActiveRoleAlreadyExists);
@@ -265,7 +273,7 @@ namespace EzCondo.BackEndServer.Services.Invitations
 					residentContract is null ||
 					residentContract.StartsAt > now ||
 					residentContract.EndsAt <= now ||
-					residentApartment.OccupancyStatus != ApartmentOccupancyStatusEnum.Occupied ||
+					residentApartment.OccupancyStatus != ApartmentOccupancyStatusEnum.Contracted ||
 					residentApartment.ApartmentRenter.HasValue ||
 					residentContract.ResidentId.HasValue)
 				{
@@ -291,6 +299,8 @@ namespace EzCondo.BackEndServer.Services.Invitations
 			{
 				residentContract!.ResidentId = targetUser.Id;
 				residentApartment!.ApartmentRenter = targetUser.Id;
+				residentApartment.OccupancyStatus =
+					ApartmentOccupancyStatusEnum.ResidentAssigned;
 			}
 
 			targetUser.Status = UserStatusEnum.Active;

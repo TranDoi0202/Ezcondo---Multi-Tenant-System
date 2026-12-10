@@ -17,10 +17,13 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 		public AccessTokenResult CreateAccessToken(
 			User user,
 			RoleScopeEnum scope,
-			IReadOnlyCollection<string> roleCodes)
+			IReadOnlyCollection<string> roleCodes,
+			Guid sessionId)
 		{
 			ArgumentNullException.ThrowIfNull(user);
 			ArgumentNullException.ThrowIfNull(roleCodes);
+			if (sessionId == Guid.Empty)
+				throw new ArgumentException("SessionId không hợp lệ.", nameof(sessionId));
 
 			ValidateScope(user, scope);
 
@@ -65,7 +68,11 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 
 				new(
 					AppClaimTypes.SecurityStamp,
-					user.SecurityStamp)
+					user.SecurityStamp),
+
+				new(
+					AppClaimTypes.SessionId,
+					sessionId.ToString())
 			};
 
 			if(scope == RoleScopeEnum.Tenant)
