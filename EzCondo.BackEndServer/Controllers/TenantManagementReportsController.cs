@@ -226,10 +226,10 @@ namespace EzCondo.BackEndServer.Controllers
 			};
 		}
 
-		[HttpGet]
+		[HttpGet("tenant-admin/list")]
 		[Authorize(Policy = AuthPolicies.TenantManagementReportRead)]
 		[ProducesResponseType<TenantManagementReportListResponse>(StatusCodes.Status200OK)]
-		public async Task<ActionResult<TenantManagementReportListResponse>> List(
+		public async Task<ActionResult<TenantManagementReportListResponse>> List(//
 			[FromQuery] GetTenantManagementReportListRequest request,
 			CancellationToken cancellationToken)
 		{
@@ -271,7 +271,7 @@ namespace EzCondo.BackEndServer.Controllers
 			};
 		}
 
-		[HttpGet("{reportId:guid}")]
+		[HttpGet("{reportId:guid}/report-detail")]
 		[Authorize(Policy = AuthPolicies.TenantManagementReportRead)]
 		[ProducesResponseType<TenantManagementReportResponse>(StatusCodes.Status200OK)]
 		public async Task<ActionResult<TenantManagementReportResponse>> Get(

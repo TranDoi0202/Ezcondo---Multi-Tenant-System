@@ -4,6 +4,7 @@
 	(
 		Guid RequestId,
 		string Status,
+		bool CanDecline,
 		DateTimeOffset CreatedAt,
 		CurrentSubscriptionSummaryResponse CurrentSubscription,
 		DateOnly NextBillingPeriodStartsAt,

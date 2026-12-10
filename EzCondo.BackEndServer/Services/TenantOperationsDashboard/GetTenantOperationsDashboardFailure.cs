@@ -1,11 +1,10 @@
-﻿namespace EzCondo.BackEndServer.Services.TenantOperationsDashboard
+﻿namespace EzCondo.BackEndServer.Services.TenantOperationsDashboard;
+
+public enum GetTenantOperationsDashboardFailure
 {
-	public enum GetTenantOperationsDashboardFailure
-	{
-		None,
-		InvalidIdentity,
-		InvalidRequest,
-		TenantNotOperational,
-		PersistenceFailure
-	}
+	None,
+	InvalidIdentity,
+	TenantNotOperational,
+	SnapshotInvalid,
+	PersistenceFailure
 }

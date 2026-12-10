@@ -54,9 +54,9 @@ namespace EzCondo.BackEndServer.Controllers
 
 				CreateAccountInvitationFailure.TenantUnavailable or
 				CreateAccountInvitationFailure.ApartmentAlreadyHasResident or
-				CreateAccountInvitationFailure.ApartmentNotOccupied or
-				CreateAccountInvitationFailure.ContractApartmentMismatch or
+				CreateAccountInvitationFailure.ApartmentNotContracted or
 				CreateAccountInvitationFailure.ContractNotActive or
+				CreateAccountInvitationFailure.MultipleActiveContracts or
 				CreateAccountInvitationFailure.ActiveInvitationAlreadyExists or
 				CreateAccountInvitationFailure.EmailAlreadyAssigned or
 				CreateAccountInvitationFailure.PhoneAlreadyAssigned or
@@ -72,7 +72,6 @@ namespace EzCondo.BackEndServer.Controllers
 				CreateAccountInvitationFailure.ActorNotAllowed =>
 					Forbid(),
 
-				CreateAccountInvitationFailure.ResidentBindingRequired or
 				CreateAccountInvitationFailure.InvalidOperation =>
 					BadRequest(),
 

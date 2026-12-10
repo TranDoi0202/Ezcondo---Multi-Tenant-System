@@ -1,4 +1,5 @@
 ﻿using EzCondo.BackEndServer.Contracts.Authentication.Platform;
+using EzCondo.BackEndServer.Contracts.Authentication;
 using EzCondo.BackEndServer.Infrastructure.Authentication;
 using EzCondo.BackEndServer.Services.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -45,6 +46,30 @@ namespace EzCondo.BackEndServer.Controllers
 					"Thông tin đăng nhập không hợp lệ."));
 		}
 
+		[AllowAnonymous]
+		[HttpPost("refresh")]
+		[ProducesResponseType<PlatformLoginResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+		public async Task<ActionResult<PlatformLoginResponse>> Refresh(
+			[FromBody] RefreshTokenRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await authService.RefreshPlatformAsync(
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return Unauthorized(
+				CreateProblem(
+					StatusCodes.Status401Unauthorized,
+					"invalid_refresh_token",
+					"Refresh token không hợp lệ hoặc đã hết hiệu lực."));
+		}
+
 		private static ProblemDetails CreateProblem(
 			int status,
 			string code,
@@ -67,8 +92,10 @@ namespace EzCondo.BackEndServer.Controllers
 		CancellationToken cancellationToken)
 		{
 			var subject = User.FindFirstValue(AppClaimTypes.Subject);
+			var sessionIdValue = User.FindFirstValue(AppClaimTypes.SessionId);
 
-			if (!Guid.TryParse(subject, out var userId))
+			if (!Guid.TryParse(subject, out var userId) ||
+				!Guid.TryParse(sessionIdValue, out var sessionId))
 			{
 				return Unauthorized(
 					CreateProblem(
@@ -77,7 +104,10 @@ namespace EzCondo.BackEndServer.Controllers
 						"Token không chứa thông tin người dùng hợp lệ."));
 			}
 
-			var result = await authService.LogoutAllAsync(userId, cancellationToken);
+			var result = await authService.LogoutCurrentSessionAsync(
+				userId,
+				sessionId,
+				cancellationToken);
 
 			if (result.IsSuccess)
 			{
@@ -93,7 +123,14 @@ namespace EzCondo.BackEndServer.Controllers
 							"account_not_found",
 							"Không xác định được tài khoản đăng nhập.")),
 
-				LogoutFailure.UpdateSecurityStampFailed =>
+				LogoutFailure.SessionNotFound =>
+					Unauthorized(
+						CreateProblem(
+							StatusCodes.Status401Unauthorized,
+							"session_not_found",
+							"Phiên đăng nhập không còn tồn tại.")),
+
+				LogoutFailure.PersistenceFailure =>
 					Problem(
 						statusCode:
 							StatusCodes.Status500InternalServerError,

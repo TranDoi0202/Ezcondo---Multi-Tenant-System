@@ -56,9 +56,6 @@ namespace EzCondo.BackEndServer.Data.Entities.SchemaIdentity
 		public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
 		public ICollection<UserRole> GrantedUserRoles { get; set; } = new List<UserRole>();
 		public ICollection<InvoicePaymentAttempt> InvoicePaymentAttempts { get; set; } = new List<InvoicePaymentAttempt>();
-		public ICollection<PayrollDisbursement> ApprovedBy { get; set; } = new List<PayrollDisbursement>();
-		public ICollection<PayrollDisbursement> IssuedBy { get; set; } = new List<PayrollDisbursement>();
-		public ICollection<PayrollDisbursementItem> PayrollDisbursementItems { get; set; } = new List<PayrollDisbursementItem>();
 		public ICollection<SubscriptionPaymentAttempt> SubscriptionPaymentAttempts { get; set; } = new List<SubscriptionPaymentAttempt>();
 		public ICollection<Contract> ResidentContracts { get; set; } = new List<Contract>();
 	}

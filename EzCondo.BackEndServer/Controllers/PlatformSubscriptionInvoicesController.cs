@@ -13,6 +13,77 @@ namespace EzCondo.BackEndServer.Controllers
 		ISubscriptionInvoiceService invoiceService)
 		: ControllerBase
 	{
+		[HttpGet("{invoiceId:guid}/draft")]
+		[Authorize(Policy = AuthPolicies.PlatformSubscriptionInvoiceRead)]
+		[ProducesResponseType<GetSubscriptionInvoiceDraftDetailResponse>(
+			StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+		[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+		public async Task<
+			ActionResult<GetSubscriptionInvoiceDraftDetailResponse>>
+			GetDraftDetail(
+				[FromRoute] Guid invoiceId,
+				CancellationToken cancellationToken)
+		{
+			var result = await invoiceService.GetDraftDetailAsync(
+				invoiceId,
+				cancellationToken);
+
+			if(result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				GetSubscriptionInvoiceDraftDetailFailure.InvalidIdentity =>
+					Unauthorized(CreateProblem(
+						StatusCodes.Status401Unauthorized,
+						"invalid_platform_identity",
+						"Không xác định được tài khoản Platform hiện tại.")),
+
+				GetSubscriptionInvoiceDraftDetailFailure.PlatformAdminRequired =>
+					StatusCode(
+						StatusCodes.Status403Forbidden,
+						CreateProblem(
+							StatusCodes.Status403Forbidden,
+							"platform_subscription_invoice_read_required",
+							"Tài khoản không có quyền xem hóa đơn subscription.")),
+
+				GetSubscriptionInvoiceDraftDetailFailure.InvoiceNotFound =>
+					NotFound(CreateProblem(
+						StatusCodes.Status404NotFound,
+						"subscription_invoice_not_found",
+						"Không tìm thấy hóa đơn subscription.")),
+
+				GetSubscriptionInvoiceDraftDetailFailure.InvoiceNotDraft =>
+					Conflict(CreateProblem(
+						StatusCodes.Status409Conflict,
+						"subscription_invoice_not_draft",
+						"Hóa đơn không còn ở trạng thái nháp.")),
+
+				GetSubscriptionInvoiceDraftDetailFailure.RenewalLinkInvalid =>
+					Conflict(CreateProblem(
+						StatusCodes.Status409Conflict,
+						"invoice_renewal_link_invalid",
+						"Hóa đơn không liên kết với yêu cầu gia hạn hợp lệ.")),
+
+				GetSubscriptionInvoiceDraftDetailFailure.InvoiceSnapshotInvalid =>
+					Conflict(CreateProblem(
+						StatusCodes.Status409Conflict,
+						"invoice_snapshot_invalid",
+						"Dữ liệu hóa đơn không khớp với snapshot gia hạn.")),
+
+				_ => Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "get_subscription_invoice_draft_detail_failed",
+					detail: "Không thể tải chi tiết hóa đơn nháp.")
+			};
+		}
+
 		[HttpPost("{invoiceId:guid}/issue")]
 		[ProducesResponseType<IssueSubscriptionInvoiceResponse>(StatusCodes.Status200OK)]
 		[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -95,89 +166,6 @@ namespace EzCondo.BackEndServer.Controllers
 					statusCode: StatusCodes.Status500InternalServerError,
 					title: "issue_subscription_invoice_failed",
 					detail: "Không thể phát hành hóa đơn subscription.")
-			};
-		}
-
-		[HttpPost("{invoiceId:guid}/update-draft")]
-		[ProducesResponseType<UpdateSubscriptionInvoiceDraftResponse>(
-			StatusCodes.Status200OK)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-		[ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
-		public async Task<
-		ActionResult<UpdateSubscriptionInvoiceDraftResponse>> UpdateDraft(
-			[FromRoute] Guid invoiceId,
-			CancellationToken cancellationToken)
-		{
-			var result =
-				await invoiceService.UpdateDraftAsync(
-					invoiceId,
-					cancellationToken);
-
-			if (result.IsSuccess)
-			{
-				return Ok(result.Value);
-			}
-
-			return result.Failure switch
-			{
-				UpdateSubscriptionInvoiceDraftFailure.InvalidIdentity =>
-					Unauthorized(CreateProblem(
-						StatusCodes.Status401Unauthorized,
-						"invalid_platform_identity",
-						"Không xác định được tài khoản Platform hiện tại.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.PlatformAdminRequired =>
-					StatusCode(
-						StatusCodes.Status403Forbidden,
-						CreateProblem(
-							StatusCodes.Status403Forbidden,
-							"platform_admin_required",
-							"Chỉ Quản trị viên Platform được chỉnh sửa hóa đơn.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.InvoiceNotFound =>
-					NotFound(CreateProblem(
-						StatusCodes.Status404NotFound,
-						"subscription_invoice_not_found",
-						"Không tìm thấy hóa đơn subscription.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.InvoiceNotDraft =>
-					Conflict(CreateProblem(
-						StatusCodes.Status409Conflict,
-						"subscription_invoice_not_draft",
-						"Chỉ hóa đơn nháp mới được chỉnh sửa.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.RenewalRequestNotFound =>
-					Conflict(CreateProblem(
-						StatusCodes.Status409Conflict,
-						"invoice_renewal_link_missing",
-						"Hóa đơn không liên kết với yêu cầu gia hạn hợp lệ.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.RenewalRequestNotReady =>
-					Conflict(CreateProblem(
-						StatusCodes.Status409Conflict,
-						"renewal_request_not_ready",
-						"Yêu cầu gia hạn không ở trạng thái có thể chỉnh sửa.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.PaymentAlreadyExists =>
-					Conflict(CreateProblem(
-						StatusCodes.Status409Conflict,
-						"invoice_payment_exists",
-						"Hóa đơn đã có dữ liệu thanh toán và không thể chỉnh sửa.")),
-
-				UpdateSubscriptionInvoiceDraftFailure.ConcurrencyConflict =>
-					Conflict(CreateProblem(
-						StatusCodes.Status409Conflict,
-						"concurrency_conflict",
-						"Dữ liệu vừa được thay đổi bởi yêu cầu khác.")),
-
-				_ =>
-					Problem(
-						statusCode: StatusCodes.Status500InternalServerError,
-						title: "reopen_invoice_draft_failed",
-						detail: "Không thể mở lại hóa đơn nháp.")
 			};
 		}
 

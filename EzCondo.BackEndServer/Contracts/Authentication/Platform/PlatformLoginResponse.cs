@@ -8,6 +8,8 @@
 		Guid UserId,
 		string Email,
 		string FullName,
-		IReadOnlyCollection<string> RoleCodes
+		IReadOnlyCollection<string> RoleCodes,
+		string? RefreshToken = null,
+		DateTimeOffset? RefreshTokenExpiresAt = null
 	);
 }

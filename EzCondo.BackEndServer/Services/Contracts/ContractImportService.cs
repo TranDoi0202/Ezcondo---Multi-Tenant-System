@@ -35,10 +35,7 @@ namespace EzCondo.BackEndServer.Services.Contracts
 					ImportApartmentContractFailure.InvalidIdentity);
 			}
 
-			var contractNo = request.ContractNo.Trim();
-
-			if(contractNo.Length is < 1 or > 80 ||
-				request.StartsAt is null ||
+			if(request.StartsAt is null ||
 				request.EndsAt is null ||
 				request.EndsAt <= request.StartsAt)
 			{
@@ -77,31 +74,6 @@ namespace EzCondo.BackEndServer.Services.Contracts
 					ImportApartmentContractFailure.TenantNotOperational);
 			}
 
-			if (request.ResidentId.HasValue)
-			{
-				var residentExists = await dbcontext.UserRoles
-					.AsNoTracking()
-					.AnyAsync(x =>
-						x.UserId == request.ResidentId.Value
-						&& x.TenantId == tenantId
-						&& x.Scope == RoleScopeEnum.Tenant
-						&& x.RevokedAt == null
-						&& x.Role.TenantId == tenantId
-						&& x.Role.Scope == RoleScopeEnum.Tenant
-						&& x.Role.Code == DbInitializer.ResidentRoleCode
-						&& !x.Role.IsDeleted
-						&& x.User.TenantId == tenantId
-						&& !x.User.IsDeleted
-						&& x.User.Status == UserStatusEnum.Active,
-						cancellationToken);
-
-				if (!residentExists)
-				{
-					return ImportApartmentContractResult.Failed(
-						ImportApartmentContractFailure.ResidentNotFound);
-				}
-			}
-
 			var fileValidation = await fileValidator.ValidateAsync(
 				request.File,
 				cancellationToken);
@@ -132,6 +104,7 @@ namespace EzCondo.BackEndServer.Services.Contracts
 			var endsAt = request.EndsAt.Value.ToUniversalTime();
 
 			var contractId = Guid.NewGuid();
+			var contractNo = $"CTR-{contractId:N}";
 
 			StoredContractFile? storedFile = null;
 
@@ -160,27 +133,25 @@ namespace EzCondo.BackEndServer.Services.Contracts
 
 				if (apartment is null)
 				{
+					await DeleteStoredFileSafeAsync(
+						storedFile,
+						CancellationToken.None);
+
 					return ImportApartmentContractResult.Failed(
 						ImportApartmentContractFailure.ApartmentNotFound);
 				}
 
-				var duplicateNo = await dbcontext.Contracts
-					.AnyAsync(
-						x =>
-							x.TenantId == tenantId &&
-							x.ContractNo == contractNo &&
-							!x.IsDeleted,
-						cancellationToken);
-
-				if (duplicateNo)//
+				if (apartment.OccupancyStatus !=
+					ApartmentOccupancyStatusEnum.Available ||
+					apartment.ApartmentRenter.HasValue)
 				{
 					await DeleteStoredFileSafeAsync(
 						storedFile,
 						CancellationToken.None);
 
 					return ImportApartmentContractResult.Failed(
-						ImportApartmentContractFailure.ContractNoAlreadyExists);
-				}//
+						ImportApartmentContractFailure.ApartmentNotAvailableForContract);
+				}
 
 				var overlappingContract = await dbcontext.Contracts
 					.AnyAsync(x =>
@@ -206,7 +177,6 @@ namespace EzCondo.BackEndServer.Services.Contracts
 					Id = contractId,
 					TenantId = tenantId,
 					ApartmentId = apartmentId,
-					ResidentId = request.ResidentId,
 					ContractNo = contractNo,
 					StartsAt = startsAt,
 					EndsAt = endsAt,
@@ -218,13 +188,10 @@ namespace EzCondo.BackEndServer.Services.Contracts
 					ImportedBy = userId
 				};
 
+				// Import only records the external rental contract. The resident is
+				// assigned later by the resident-creation workflow.
 				apartment.OccupancyStatus =
-					ApartmentOccupancyStatusEnum.Occupied;
-
-				if (request.ResidentId.HasValue)
-				{
-					apartment.ApartmentRenter = request.ResidentId.Value;
-				}
+					ApartmentOccupancyStatusEnum.Contracted;
 
 				dbcontext.Contracts.Add(contract);
 
@@ -248,7 +215,7 @@ namespace EzCondo.BackEndServer.Services.Contracts
 						contract.CreatedAt,
 						apartment.OccupancyStatus,
 						"Import hợp đồng thành công. " +
-							"Căn hộ đã chuyển sang trạng thái đã được thuê/mua."));
+							"Căn hộ đã chuyển sang trạng thái đã có hợp đồng."));
 			}
 			catch (DbUpdateConcurrencyException)
 			{

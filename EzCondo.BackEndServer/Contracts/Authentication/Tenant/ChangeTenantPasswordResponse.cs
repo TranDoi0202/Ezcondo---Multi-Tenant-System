@@ -2,4 +2,5 @@
 
 public sealed record ChangeTenantPasswordResponse(
 	DateTimeOffset ChangedAt,
-	bool RequiresPasswordChange);
+	bool RequiresPasswordChange,
+	TenantAccessTokenResponse Session);

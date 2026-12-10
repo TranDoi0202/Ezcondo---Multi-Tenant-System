@@ -15,4 +15,5 @@ public sealed record StaffProfileResponse(
 	decimal StandardDailySalary,
 	InvitationStatusEnum InvitationStatus,
 	DateTimeOffset? EmailSentAt,
-	bool RequiresPasswordChange);
+	bool RequiresPasswordChange,
+	string? AvatarUrl = null);

@@ -668,7 +668,10 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 					.AsNoTracking()
 					.Where(x =>
 						x.TenantId == tenantId &&
-						x.Status != TenantManagementReportStatusEnum.Draft);
+						(
+							x.Status != TenantManagementReportStatusEnum.Draft ||
+							x.CreatedByManagerId == identity.UserId
+						));
 
 				if (request.Year.HasValue)
 				{
@@ -821,7 +824,10 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 					.SingleOrDefaultAsync(x =>
 						x.Id == reportId &&
 						x.TenantId == tenantId &&
-						x.Status != TenantManagementReportStatusEnum.Draft,
+						(
+							x.Status != TenantManagementReportStatusEnum.Draft ||
+							x.CreatedByManagerId == identity.UserId
+						),
 					cancellationToken);
 
 				if(report is null)
@@ -1261,8 +1267,8 @@ namespace EzCondo.BackEndServer.Services.ManagementReports
 				.Where(x =>
 					x.TenantId == tenantId &&
 					!x.IsDeleted &&
-					x.OccupancyStatus ==
-						ApartmentOccupancyStatusEnum.Occupied)
+					(x.OccupancyStatus == ApartmentOccupancyStatusEnum.Contracted ||
+					 x.OccupancyStatus == ApartmentOccupancyStatusEnum.ResidentAssigned))
 				.Select(x => x.Id)
 				.ToListAsync(cancellationToken);
 

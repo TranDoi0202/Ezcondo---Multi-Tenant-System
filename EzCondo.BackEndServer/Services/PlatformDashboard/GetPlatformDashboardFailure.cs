@@ -3,6 +3,5 @@
 public enum GetPlatformDashboardFailure
 {
 	None,
-	InvalidQuery,
-	PeriodTooLarge
+	SnapshotInvalid
 }

@@ -75,7 +75,6 @@ namespace EzCondo.BackEndServer.Services.Staff
 					x.TenantId == tenantId &&
 					!x.IsDeleted &&
 					x.Status == UserStatusEnum.Active &&
-					x.StaffStatus == StaffStatusEnum.Working &&
 
 					dbcontext.UserRoles
 						.Any(z =>

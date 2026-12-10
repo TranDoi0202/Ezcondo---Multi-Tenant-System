@@ -394,11 +394,10 @@ namespace EzCondo.BackEndServer.Services.AccountInvitations
 		{
 			ArgumentNullException.ThrowIfNull(request);
 
-			if (apartmentId == Guid.Empty ||
-				!request.ContractId.HasValue)
+			if (apartmentId == Guid.Empty)
 			{
 				return CreateAccountInvitationResult.Failed(
-					CreateAccountInvitationFailure.ResidentBindingRequired);
+					CreateAccountInvitationFailure.InvalidOperation);
 			}
 
 			var email = request.Email?.Trim().ToLowerInvariant();
@@ -488,10 +487,10 @@ namespace EzCondo.BackEndServer.Services.AccountInvitations
 			}
 
 			if (apartment.OccupancyStatus !=
-				ApartmentOccupancyStatusEnum.Occupied)
+				ApartmentOccupancyStatusEnum.Contracted)
 			{
 				return CreateAccountInvitationResult.Failed(
-					CreateAccountInvitationFailure.ApartmentNotOccupied);
+					CreateAccountInvitationFailure.ApartmentNotContracted);
 			}
 
 			if (apartment.ApartmentRenter.HasValue)
@@ -521,37 +520,43 @@ namespace EzCondo.BackEndServer.Services.AccountInvitations
 					CreateAccountInvitationFailure.ActiveInvitationAlreadyExists);
 			}
 
-			var contract = await dbcontext.Contracts
+			var apartmentContracts = await dbcontext.Contracts
 				.FromSqlInterpolated(
 					$"""
             SELECT *
             FROM tenant.contracts
-            WHERE id = {request.ContractId!.Value}
-              AND tenant_id = {resolution.TenantId}
+            WHERE tenant_id = {resolution.TenantId}
               AND apartment_id = {apartmentId}
               AND is_deleted = false
             FOR UPDATE
             """)
-				.SingleOrDefaultAsync(cancellationToken);
+				.ToListAsync(cancellationToken);
 
-			if (contract is null)
+			if (apartmentContracts.Count == 0)
 			{
 				return CreateAccountInvitationResult.Failed(
 					CreateAccountInvitationFailure.ContractNotFound);
 			}
 
-			if (contract.ApartmentId != apartmentId)
-			{
-				return CreateAccountInvitationResult.Failed(
-					CreateAccountInvitationFailure.ContractApartmentMismatch);
-			}
+			var activeContracts = apartmentContracts
+				.Where(x =>
+					x.StartsAt <= now &&
+					x.EndsAt > now)
+				.ToList();
 
-			if (contract.StartsAt > now ||
-				contract.EndsAt <= now)
+			if (activeContracts.Count == 0)
 			{
 				return CreateAccountInvitationResult.Failed(
 					CreateAccountInvitationFailure.ContractNotActive);
 			}
+
+			if (activeContracts.Count > 1)
+			{
+				return CreateAccountInvitationResult.Failed(
+					CreateAccountInvitationFailure.MultipleActiveContracts);
+			}
+
+			var contract = activeContracts[0];
 
 			if (contract.ResidentId.HasValue)
 			{
@@ -684,6 +689,8 @@ namespace EzCondo.BackEndServer.Services.AccountInvitations
 
 			contract.ResidentId = targetUser.Id;
 			apartment.ApartmentRenter = targetUser.Id;
+			apartment.OccupancyStatus =
+				ApartmentOccupancyStatusEnum.ResidentAssigned;
 
 			dbcontext.UserRoles.Add(
 				new UserRole

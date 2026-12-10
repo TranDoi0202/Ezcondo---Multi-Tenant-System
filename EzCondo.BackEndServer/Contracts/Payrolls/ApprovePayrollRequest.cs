@@ -2,4 +2,4 @@
 {
 	public sealed record ApprovePayrollRequest(
 		int ExpectedPayrollVersion);
-}
+} 

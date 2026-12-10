@@ -7,7 +7,7 @@
 		TenantNotOperational,
 		ApartmentNotFound,
 		ApartmentHasResident,
-		OccupiedMustBeSetByContract,
+		ContractedOrResidentAssignedMustBeSetByWorkflow,
 		InvalidRequest,
 		ConcurrencyConflict
 	}

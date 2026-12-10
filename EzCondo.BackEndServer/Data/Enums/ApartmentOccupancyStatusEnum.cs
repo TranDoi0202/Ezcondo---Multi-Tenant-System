@@ -7,8 +7,11 @@ namespace EzCondo.BackEndServer.Data.Enums
 		[PgName("available")]
 		Available,
 
-		[PgName("occupied")]
-		Occupied,
+		[PgName("contracted")]
+		Contracted,
+
+		[PgName("resident_assigned")]
+		ResidentAssigned,
 
 		[PgName("maintenance")]
 		Maintenance

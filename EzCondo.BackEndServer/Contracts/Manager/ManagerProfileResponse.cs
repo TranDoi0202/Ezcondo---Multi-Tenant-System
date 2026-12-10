@@ -12,4 +12,5 @@ public sealed record ManagerProfileResponse(
 	StaffStatusEnum StaffStatus,
 	InvitationStatusEnum InvitationStatus,
 	DateTimeOffset? EmailSentAt,
-	bool RequiresPasswordChange);
+	bool RequiresPasswordChange,
+	string? AvatarUrl = null);

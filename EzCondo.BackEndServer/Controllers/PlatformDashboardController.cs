@@ -16,17 +16,13 @@ public sealed class PlatformDashboardController(
 	[HttpGet]
 	[ProducesResponseType<PlatformDashboardResponse>(
 		StatusCodes.Status200OK)]
-	[ProducesResponseType<ProblemDetails>(
-		StatusCodes.Status400BadRequest)]
 	[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 	[ProducesResponseType<ProblemDetails>(
 		StatusCodes.Status403Forbidden)]
 	public async Task<ActionResult<PlatformDashboardResponse>> Get(
-		[FromQuery] PlatformDashboardQuery query,
 		CancellationToken cancellationToken)
 	{
 		var result = await dashboardService.GetAsync(
-			query,
 			cancellationToken);
 
 		if (result.IsSuccess)
@@ -36,17 +32,11 @@ public sealed class PlatformDashboardController(
 
 		return result.Failure switch
 		{
-			GetPlatformDashboardFailure.InvalidQuery =>
-				BadRequest(CreateProblem(
-					StatusCodes.Status400BadRequest,
-					"invalid_dashboard_query",
-					"Khoảng thời gian Dashboard không hợp lệ.")),
-
-			GetPlatformDashboardFailure.PeriodTooLarge =>
-				BadRequest(CreateProblem(
-					StatusCodes.Status400BadRequest,
-					"dashboard_period_too_large",
-					"Khoảng thời gian tối đa được phép là 366 ngày.")),
+			GetPlatformDashboardFailure.SnapshotInvalid =>
+				Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "platform_dashboard_snapshot_invalid",
+					detail: "Snapshot Dashboard không hợp lệ."),
 
 			_ => Problem(
 				statusCode: StatusCodes.Status500InternalServerError,
@@ -55,16 +45,4 @@ public sealed class PlatformDashboardController(
 		};
 	}
 
-	private static ProblemDetails CreateProblem(
-		int status,
-		string title,
-		string detail)
-	{
-		return new ProblemDetails
-		{
-			Status = status,
-			Title = title,
-			Detail = detail
-		};
-	}
 }

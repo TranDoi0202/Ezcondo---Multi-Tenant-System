@@ -1,4 +1,4 @@
-﻿namespace EzCondo.BackEndServer.Infrastructure.Authentication
+namespace EzCondo.BackEndServer.Infrastructure.Authentication
 {
 	public static class AuthPolicies
 	{
@@ -16,8 +16,17 @@
 		public const string TenantManagerInvitationCreate =
 			"Permission:tenant.managers.invite";
 
+		public const string TenantManagerProfileRead =
+			"Permission:tenant.managers.read";
+
 		public const string PlatformDashboardRead =
 			"Permission:platform.reports.read";
+
+		public const string PlatformTenantRead =
+			"Permission:platform.tenants.read";
+
+		public const string PlatformSubscriptionInvoiceRead =
+			"Permission:platform.subscription_invoices.read";
 
 		public const string TenantInformationRead =
 			"Permission:tenant.tenant_info.read";
@@ -36,6 +45,12 @@
 
 		public const string TenantPayrollRead =
 			"Permission:tenant.payroll_batches.read";
+
+		public const string TenantOwnPayrollRead =
+			"Permission:tenant.payroll_entries.read_own";
+
+		public const string TenantOwnPayrollConfirm =
+			"Permission:tenant.payroll_entries.confirm_own";
 
 		public const string TenantManagementReportSubmit =
 			"Permission:tenant.reports.submit";
@@ -81,8 +96,14 @@
 		public const string TenantInvoiceIssue =
 			"Permission:tenant.invoices.issue";
 
+		public const string TenantInvoiceReadOwn =
+			"Permission:tenant.invoices.read_own";
+
 		public const string TenantApartmentRead =
 			"Permission:tenant.apartments.read";
+
+		public const string TenantApartmentCreate =
+			"Permission:tenant.apartments.create";
 
 		public const string TenantApartmentUpdate =
 			"Permission:tenant.apartments.update";
@@ -116,5 +137,11 @@
 
 		public const string TenantStaffRead =
 			"Permission:tenant.staff.read";
+
+		public const string TenantAttendanceQrCreate =
+			"Permission:tenant.attendance.qr.create";
+
+		public const string TenantAttendanceCheckIn =
+			"Permission:tenant.attendance.check_in";
 	}
 }

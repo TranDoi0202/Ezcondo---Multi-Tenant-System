@@ -14,7 +14,8 @@ namespace EzCondo.BackEndServer.Contracts.Residents
 		UserStatusEnum AccountStatus,
 		DateTimeOffset CreatedAt,
 		ResidentApartmentDetailResponse Apartment,
-		ResidentContractDetailResponse Contract);
+		ResidentContractDetailResponse Contract,
+		string? AvatarUrl = null);
 
 	public sealed record ResidentApartmentDetailResponse(
 		Guid ApartmentId,

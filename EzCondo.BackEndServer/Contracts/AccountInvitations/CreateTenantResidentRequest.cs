@@ -22,8 +22,5 @@ namespace EzCondo.BackEndServer.Contracts.AccountInvitations
 
 		[DataType(DataType.Date)]
 		public DateOnly? DateOfBirth { get; set; }
-
-		[Required]
-		public Guid? ContractId { get; set; }
 	}
 }

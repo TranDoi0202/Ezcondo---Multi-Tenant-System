@@ -83,7 +83,9 @@ namespace EzCondo.BackEndServer.Infrastructure
 
 			var user = await dbcontext.Users
 				.SingleOrDefaultAsync(
-					x => x.NormalizedEmail == normalizedEmail,
+					x =>
+						x.TenantId == null &&
+						x.NormalizedEmail == normalizedEmail,
 					cancellationToken);
 
 			if (user is null)

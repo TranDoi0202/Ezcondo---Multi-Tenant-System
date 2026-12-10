@@ -1,10 +1,13 @@
 ﻿using EzCondo.BackEndServer.Data;
 using EzCondo.BackEndServer.Data.Enums;
-using EzCondo.BackEndServer.Infrastructure.Email;
 using EzCondo.BackEndServer.Infrastructure.Subscriptions;
 using EzCondo.BackEndServer.Infrastructure.Subscriptions.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+
+using EzCondo.BackEndServer.Data.Entities.SchemaNotification;
+using EzCondo.BackEndServer.Infrastructure.Notifications;
+using System.Text.Json;
 
 namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 {
@@ -12,7 +15,6 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 		ApplicationDbContext dbcontext,
 		TimeProvider timeProvider,
 		IOptions<SubscriptionLifecycleOptions> optionsAccessor,
-		ISubscriptionExpiryNoticeSender noticeSender,
 		ITenantBackgroundJobCoordinator jobCoordinator,
 		ILogger<SubscriptionLifecycleProcessor> logger)
 		: ISubscriptionLifecycleProcessor
@@ -161,7 +163,7 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 				return false;
 			}
 
-			var admin = await dbcontext.UserRoles
+			var adminUserIds = await dbcontext.UserRoles
 				.AsNoTracking()
 				.Where(
 					x =>
@@ -174,19 +176,12 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 						!x.Role.IsDeleted &&
 						!x.User.IsDeleted &&
 						x.User.Status == UserStatusEnum.Active &&
-						x.User.EmailConfirmed &&
-						x.User.Email != null &&
-						x.User.Email != "")
-				.Select(
-					x =>
-						new
-						{
-							Email = x.User.Email!,
-							x.User.FullName
-						})
-				.FirstOrDefaultAsync(cancellationToken);
+						x.User.TenantId == candidate.TenantId)
+				.Select(x => x.UserId)
+				.Distinct()
+				.ToListAsync(cancellationToken);
 
-			if(admin is null)
+			if(adminUserIds.Count == 0)
 			{
 				await SaveNoticeErrorAsync(
 					candidate.RequestId,
@@ -198,18 +193,56 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 
 			try
 			{
-				await noticeSender.SendAsync(
-					new SubscriptionExpiryNoticeMessage(
-						admin.Email,
-						admin.FullName,
-						candidate.TenantName,
-						candidate.PlanName,
-						candidate.SubscriptionEndsAt,
-						accessExpiresAt),
-					cancellationToken);
+				await using var transaction = await dbcontext.Database
+					.BeginTransactionAsync(cancellationToken);
 
-				await dbcontext.SubscriptionRenewalRequests
-					.Where(x => x.Id == candidate.RequestId)
+				var idempotencyKeys = adminUserIds
+					.Select(userId => BuildExpiryNoticeIdempotencyKey(
+						candidate.RequestId,
+						userId))
+					.ToArray();
+
+				var existingKeys = await dbcontext.Notifications
+					.AsNoTracking()
+					.Where(x =>
+						x.TenantId == candidate.TenantId &&
+						x.Type == NotificationTypes.SubscriptionExpiryFinalNotice &&
+						x.ReferenceType == "subscription_renewal_request" &&
+						x.ReferenceId == candidate.RequestId &&
+						x.IdempotencyKey != null &&
+						idempotencyKeys.Contains(x.IdempotencyKey))
+					.Select(x => x.IdempotencyKey!)
+					.ToListAsync(cancellationToken);
+
+				var existingKeySet = existingKeys.ToHashSet(
+					StringComparer.Ordinal);
+
+				foreach(var adminUserId in adminUserIds)
+				{
+					var idempotencyKey = BuildExpiryNoticeIdempotencyKey(
+						candidate.RequestId,
+						adminUserId);
+
+					if(existingKeySet.Contains(idempotencyKey))
+					{
+						continue;
+					}
+
+					dbcontext.Notifications.Add(
+						CreateExpiryNotification(
+							candidate,
+							adminUserId,
+							accessExpiresAt,
+							now,
+							idempotencyKey));
+				}
+
+				await dbcontext.SaveChangesAsync(cancellationToken);
+
+				var updatedRows = await dbcontext.SubscriptionRenewalRequests
+					.Where(x =>
+						x.Id == candidate.RequestId &&
+						x.ExpiryNoticeSentAt == null)
 					.ExecuteUpdateAsync(
 						setters => setters
 							.SetProperty(
@@ -222,6 +255,14 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 								x => x.UpdatedAt,
 								(DateTimeOffset?)now),
 						cancellationToken);
+
+				if(updatedRows != 1)
+				{
+					await transaction.RollbackAsync(cancellationToken);
+					return false;
+				}
+
+				await transaction.CommitAsync(cancellationToken);
 
 				return true;
 			}
@@ -240,6 +281,61 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 				return false;
 			}
 		}
+
+		private static Notification CreateExpiryNotification(
+			LifecycleCandidate candidate,
+			Guid recipientUserId,
+			DateTimeOffset accessExpiresAt,
+			DateTimeOffset createdAt,
+			string idempotencyKey)
+		{
+			var canDecline = candidate.SubscriptionStatus ==
+				SubscriptionStatusEnum.Active;
+
+			var statusText = candidate.SubscriptionStatus ==
+				SubscriptionStatusEnum.Trial
+				? "gói dùng thử"
+				: "gói dịch vụ";
+
+			return new Notification
+			{
+				Id = Guid.NewGuid(),
+				TenantId = candidate.TenantId,
+				RecipientUserId = recipientUserId,
+				Scope = NotificationScope.Tenant,
+				Type = NotificationTypes.SubscriptionExpiryFinalNotice,
+				Title = candidate.SubscriptionStatus == SubscriptionStatusEnum.Trial
+					? "Gói dùng thử sắp hết hạn"
+					: "Gói dịch vụ sắp hết hạn",
+				Body = canDecline
+					? $"{statusText} của {candidate.TenantName} sẽ hết hạn vào " +
+						$"{candidate.SubscriptionEndsAt:dd/MM/yyyy}. " +
+						"Bạn có thể gia hạn hoặc từ chối gia hạn."
+					: $"{statusText} của {candidate.TenantName} sẽ hết hạn vào " +
+						$"{candidate.SubscriptionEndsAt:dd/MM/yyyy}. " +
+						"Vui lòng xác nhận gia hạn.",
+				PayloadJson = JsonSerializer.SerializeToDocument(new
+				{
+					noticeKind = "final_expiry_warning",
+					renewalRequestId = candidate.RequestId,
+					subscriptionId = candidate.SubscriptionId,
+					tenantId = candidate.TenantId,
+					subscriptionStatus = candidate.SubscriptionStatus.ToString(),
+					currentEndsAt = candidate.SubscriptionEndsAt,
+					accessExpiresAt,
+					canDecline
+				}),
+				ReferenceType = "subscription_renewal_request",
+				ReferenceId = candidate.RequestId,
+				IdempotencyKey = idempotencyKey,
+				CreatedAt = createdAt
+			};
+		}
+
+		private static string BuildExpiryNoticeIdempotencyKey(
+			Guid renewalRequestId,
+			Guid recipientUserId) =>
+			$"subscription-expiry-final:{renewalRequestId}:recipient:{recipientUserId}";
 
 		private async Task SaveNoticeErrorAsync(
 			Guid requestId,

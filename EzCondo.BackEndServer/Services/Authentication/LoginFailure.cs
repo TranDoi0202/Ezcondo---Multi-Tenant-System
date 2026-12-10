@@ -8,6 +8,7 @@
 		AccountUnavailable,
 		TenantUnavailable,
 		NoActiveRole,
-		TenantSelectionInvalid
+		TenantSelectionInvalid,
+		InvalidRefreshToken
 	}
 }

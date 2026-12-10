@@ -7,6 +7,7 @@
 		TenantAdminRequired,
 		RenewalRequestNotFound,
 		RenewalRequestAlreadyResponded,
-		RenewalRequestStale
+		RenewalRequestStale,
+		TrialRenewalCannotBeDeclined
 	}
 }

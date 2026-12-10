@@ -273,7 +273,7 @@ namespace EzCondo.BackEndServer.Services.Invitations
 					residentContract is null ||
 					residentContract.StartsAt > now ||
 					residentContract.EndsAt <= now ||
-					residentApartment.OccupancyStatus != ApartmentOccupancyStatusEnum.Occupied ||
+					residentApartment.OccupancyStatus != ApartmentOccupancyStatusEnum.Contracted ||
 					residentApartment.ApartmentRenter.HasValue ||
 					residentContract.ResidentId.HasValue)
 				{
@@ -299,6 +299,8 @@ namespace EzCondo.BackEndServer.Services.Invitations
 			{
 				residentContract!.ResidentId = targetUser.Id;
 				residentApartment!.ApartmentRenter = targetUser.Id;
+				residentApartment.OccupancyStatus =
+					ApartmentOccupancyStatusEnum.ResidentAssigned;
 			}
 
 			targetUser.Status = UserStatusEnum.Active;

@@ -9,7 +9,9 @@
 	Guid TenantId,
 	string TenantSlug,
 	IReadOnlyCollection<string> RoleCodes,
-	bool RequiresPasswordChange
+	bool RequiresPasswordChange,
+	string? RefreshToken = null,
+	DateTimeOffset? RefreshTokenExpiresAt = null
 );
 
 public sealed record TenantLoginOptionResponse
@@ -19,15 +21,29 @@ public sealed record TenantLoginOptionResponse
 	string TenantSlug
 );
 
+public sealed record PasswordChangeChallengeResponse
+(
+	string ChallengeToken,
+	DateTimeOffset ExpiresAt,
+	Guid UserId,
+	string Email,
+	string FullName,
+	Guid TenantId,
+	string TenantName,
+	string TenantSlug
+);
+
 public enum TenantLoginNextStep
 {
 	AccessTokenIssued = 0,
-	SelectTenant = 1
+	SelectTenant = 1,
+	ChangePassword = 2
 }
 
 public sealed record TenantLoginDiscoveryResponse
 (
 	TenantLoginNextStep NextStep,
 	TenantAccessTokenResponse? AccessToken,
-	IReadOnlyCollection<TenantLoginOptionResponse> Tenants
+	IReadOnlyCollection<TenantLoginOptionResponse> Tenants,
+	PasswordChangeChallengeResponse? PasswordChangeChallenge = null
 );

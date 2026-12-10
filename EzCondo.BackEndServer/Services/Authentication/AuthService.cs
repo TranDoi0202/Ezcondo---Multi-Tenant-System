@@ -8,6 +8,8 @@ using EzCondo.BackEndServer.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+using EzCondo.BackEndServer.Contracts.Authentication;
+
 namespace EzCondo.BackEndServer.Services.Authentication
 {
 	public sealed class AuthService(
@@ -15,7 +17,9 @@ namespace EzCondo.BackEndServer.Services.Authentication
 		SignInManager<User> signInManager,
 		ApplicationDbContext dbcontext,
 		IJwtTokenService jwtTokenService,
-		TimeProvider timeProvider)
+		IRefreshTokenService refreshTokenService,
+		TimeProvider timeProvider,
+		IPasswordChangeChallengeService passwordChangeChallengeService)
 		: IAuthService
 	{
 		public async Task<PlatformLoginResult> LoginPlatformAsync(
@@ -90,10 +94,17 @@ namespace EzCondo.BackEndServer.Services.Authentication
 				return PlatformLoginResult.Failed(LoginFailure.NoActiveRole);
 			}
 
+			var refreshToken = await refreshTokenService.IssueAsync(
+				user.Id,
+				RoleScopeEnum.Platform,
+				null,
+				cancellationToken);
+
 			var accessToken = jwtTokenService.CreateAccessToken(
 				user,
 				RoleScopeEnum.Platform,
-				roleCodes);
+				roleCodes,
+				refreshToken.SessionId);
 
 			return PlatformLoginResult.Success(
 				new PlatformLoginResponse(
@@ -103,7 +114,82 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					user.Id,
 					user.Email!,
 					user.FullName,
-					roleCodes));
+					roleCodes,
+					refreshToken.RawToken,
+					refreshToken.ExpiresAt));
+		}
+
+		public async Task<PlatformLoginResult> RefreshPlatformAsync(
+			RefreshTokenRequest request,
+			CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(request);
+
+			var rotation = await refreshTokenService.RotateAsync(
+				request.RefreshToken,
+				RoleScopeEnum.Platform,
+				null,
+				cancellationToken);
+
+			if (rotation is null)
+			{
+				return PlatformLoginResult.Failed(
+					LoginFailure.InvalidRefreshToken);
+			}
+
+			var user = await dbcontext.Users
+				.SingleOrDefaultAsync(x =>
+					x.Id == rotation.UserId &&
+					x.TenantId == null &&
+					!x.IsDeleted,
+					cancellationToken);
+
+			if (user is null || !CanSignIn(user))
+			{
+				return PlatformLoginResult.Failed(
+					LoginFailure.AccountUnavailable);
+			}
+
+			var roleCodes = await dbcontext.UserRoles
+				.AsNoTracking()
+				.Where(x =>
+					x.UserId == user.Id &&
+					x.Scope == RoleScopeEnum.Platform &&
+					x.TenantId == null &&
+					x.RevokedAt == null &&
+					x.Role.Scope == RoleScopeEnum.Platform &&
+					x.Role.TenantId == null &&
+					x.Role.Code == DbInitializer.PlatformAdminRoleCode &&
+					!x.Role.IsDeleted)
+				.Select(x => x.Role.Code)
+				.Distinct()
+				.OrderBy(x => x)
+				.ToListAsync(cancellationToken);
+
+			if (roleCodes.Count != 1)
+			{
+				return PlatformLoginResult.Failed(
+					LoginFailure.NoActiveRole);
+			}
+
+			var accessToken = jwtTokenService.CreateAccessToken(
+				user,
+				RoleScopeEnum.Platform,
+				roleCodes,
+				rotation.Replacement.SessionId);
+
+			return PlatformLoginResult.Success(
+			new PlatformLoginResponse(
+				accessToken.Token,
+				"Bearer",
+				accessToken.ExpiresAt,
+				user.Id,
+				user.Email!,
+				user.FullName,
+				roleCodes,
+				rotation.Replacement.RawToken,
+
+				rotation.Replacement.ExpiresAt));
 		}
 
 		public async Task<TenantLoginDiscoveryResult> LoginTenantAsync(
@@ -168,6 +254,19 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					continue;
 				}
 
+				// Bước 1 chỉ xác thực email + mật khẩu. Không truy vấn hoặc
+				// trả role/tenant option trước khi mật khẩu hợp lệ.
+				var passwordResult =
+					await signInManager.CheckPasswordSignInAsync(
+						candidate,
+						request.Password,
+						lockoutOnFailure: false);
+
+				if (!passwordResult.Succeeded)
+				{
+					continue;
+				}
+
 				var roleCodes = await dbcontext.UserRoles
 					.AsNoTracking()
 					.Where(x =>
@@ -188,18 +287,6 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					continue;
 				}
 
-				// Không khóa tài khoản ở bước dò tenant.
-				var passwordResult =
-					await signInManager.CheckPasswordSignInAsync(
-						candidate,
-						request.Password,
-						lockoutOnFailure: false);
-
-				if (!passwordResult.Succeeded)
-				{
-					continue;
-				}
-
 				validCandidates.Add(
 					(candidate, tenant, roleCodes));
 			}
@@ -210,67 +297,135 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					LoginFailure.InvalidCredentials);
 			}
 
-			if (validCandidates.Count == 1)
+			var residentCandidates = validCandidates
+				.Where(x => TenantLoginFlowPolicy.IsResidentOnly(x.RoleCodes))
+				.ToList();
+			var nonResidentCandidates = validCandidates
+				.Where(x => !TenantLoginFlowPolicy.IsResidentOnly(x.RoleCodes))
+				.ToList();
+			var loginDecision = TenantLoginFlowPolicy.Resolve(
+				validCandidates.Select(x => x.RoleCodes).ToArray());
+
+			// Tài khoản Resident chưa từng đặt mật khẩu mới phải đổi mật khẩu
+			// trước khi có access token. Chỉ bỏ qua chọn tenant khi email +
+			// mật khẩu tạm xác định duy nhất một Resident.
+			if (loginDecision == TenantLoginFlowDecision.SelectTenant &&
+				residentCandidates.Count == 1 &&
+				nonResidentCandidates.Count == 0 &&
+				residentCandidates[0].User.FirstPasswordSetAt is null)
 			{
-				var candidate = validCandidates[0];
-
-				var accessToken =
-					jwtTokenService.CreateAccessToken(
-						candidate.User,
-						RoleScopeEnum.Tenant,
-						candidate.RoleCodes);
-
-				var response = new TenantAccessTokenResponse(
-					accessToken.Token,
-					"Bearer",
-					accessToken.ExpiresAt,
-					candidate.User.Id,
-					candidate.User.Email!,
-					candidate.User.FullName,
-					candidate.Tenant.Id,
-					candidate.Tenant.Slug,
-					candidate.RoleCodes,
-					candidate.User.FirstPasswordSetAt is null);
+				var firstLogin = residentCandidates[0];
+				var challenge = await passwordChangeChallengeService.IssueAsync(
+					new Data.Entities.SchemaIdentity.PasswordChangeChallenge
+					{
+						UserId = firstLogin.User.Id,
+						TenantId = firstLogin.Tenant.Id
+					},
+					cancellationToken);
 
 				return TenantLoginDiscoveryResult.Success(
 					new TenantLoginDiscoveryResponse(
-						TenantLoginNextStep.AccessTokenIssued,
-						response,
-						Array.Empty<TenantLoginOptionResponse>()));
+						TenantLoginNextStep.ChangePassword,
+						null,
+						Array.Empty<TenantLoginOptionResponse>(),
+						new PasswordChangeChallengeResponse(
+							challenge.RawToken,
+							challenge.ExpiresAt,
+							firstLogin.User.Id,
+							firstLogin.User.Email!,
+							firstLogin.User.FullName,
+							firstLogin.Tenant.Id,
+							firstLogin.Tenant.LegalName,
+							firstLogin.Tenant.Slug)));
 			}
 
-			var tenantOptions = validCandidates
-				.Select(x =>
-					new TenantLoginOptionResponse(
-						x.Tenant.Id,
-						x.Tenant.LegalName,
-						x.Tenant.Slug))
-				.ToArray();
+			// Resident luôn phải chọn tenant, kể cả chỉ có một tenant.
+			if (loginDecision == TenantLoginFlowDecision.SelectTenant)
+			{
+				var tenantOptions = residentCandidates
+					.Select(x =>
+						new TenantLoginOptionResponse(
+							x.Tenant.Id,
+							x.Tenant.LegalName,
+							x.Tenant.Slug))
+					.ToArray();
+
+				return TenantLoginDiscoveryResult.Success(
+					new TenantLoginDiscoveryResponse(
+						TenantLoginNextStep.SelectTenant,
+						null,
+						tenantOptions));
+			}
+
+			// Non-resident chỉ được đăng nhập một bước khi email + mật khẩu
+			// xác định duy nhất một tài khoản tenant.
+			if (loginDecision != TenantLoginFlowDecision.IssueAccessToken ||
+				nonResidentCandidates.Count != 1)
+			{
+				return TenantLoginDiscoveryResult.Failed(
+					LoginFailure.InvalidCredentials);
+			}
+
+			var selectedCandidate = nonResidentCandidates[0];
+
+			var refreshToken = await refreshTokenService.IssueAsync(
+				selectedCandidate.User.Id,
+				RoleScopeEnum.Tenant,
+				selectedCandidate.Tenant.Id,
+				cancellationToken);
+
+			var accessToken =
+				jwtTokenService.CreateAccessToken(
+					selectedCandidate.User,
+					RoleScopeEnum.Tenant,
+					selectedCandidate.RoleCodes,
+					refreshToken.SessionId);
+
+			var response = new TenantAccessTokenResponse(
+				accessToken.Token,
+				"Bearer",
+				accessToken.ExpiresAt,
+				selectedCandidate.User.Id,
+				selectedCandidate.User.Email!,
+				selectedCandidate.User.FullName,
+				selectedCandidate.Tenant.Id,
+				selectedCandidate.Tenant.Slug,
+				selectedCandidate.RoleCodes,
+				selectedCandidate.User.FirstPasswordSetAt is null,
+				refreshToken.RawToken,
+				refreshToken.ExpiresAt);
 
 			return TenantLoginDiscoveryResult.Success(
 				new TenantLoginDiscoveryResponse(
-					TenantLoginNextStep.SelectTenant,
-					null,
-					tenantOptions));
+					TenantLoginNextStep.AccessTokenIssued,
+					response,
+					Array.Empty<TenantLoginOptionResponse>()));
 		}
 
-		public async Task<LogoutResult> LogoutAllAsync(
+		public async Task<LogoutResult> LogoutCurrentSessionAsync(
 			Guid userId,
+			Guid sessionId,
 			CancellationToken cancellationToken = default)
 		{
-			var user = await userManager.FindByIdAsync(userId.ToString());
+			if (userId == Guid.Empty || sessionId == Guid.Empty)
+			{
+				return LogoutResult.Failed(LogoutFailure.SessionNotFound);
+			}
 
-			if (user is null || user.IsDeleted)
+			var userExists = await dbcontext.Users
+				.AsNoTracking()
+				.AnyAsync(x => x.Id == userId && !x.IsDeleted, cancellationToken);
+
+			if (!userExists)
 			{
 				return LogoutResult.Failed(LogoutFailure.UserNotFound);
 			}
 
-			var updateUser = await userManager.UpdateSecurityStampAsync(user);
-
-			if (!updateUser.Succeeded)
-			{
-				return LogoutResult.Failed(LogoutFailure.UpdateSecurityStampFailed);
-			}
+			await refreshTokenService.RevokeSessionAsync(
+				userId,
+				sessionId,
+				"logout",
+				cancellationToken);
 
 			return LogoutResult.Success();
 		}
@@ -309,7 +464,9 @@ namespace EzCondo.BackEndServer.Services.Authentication
 						!x.IsDeleted,
 					cancellationToken);
 
-			if (user is null || !CanSignIn(user))
+		if (user is null ||
+			!CanSignIn(user) ||
+			user.FirstPasswordSetAt is null)
 			{
 				return TenantLoginResult.Failed(
 					LoginFailure.TenantSelectionInvalid);
@@ -341,27 +498,6 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					LoginFailure.TenantUnavailable);
 			}
 
-			var roleCodes = await dbcontext.UserRoles
-				.AsNoTracking()
-				.Where(x =>
-					x.UserId == user.Id &&
-					x.Scope == RoleScopeEnum.Tenant &&
-					x.TenantId == request.TenantId &&
-					x.RevokedAt == null &&
-					x.Role.Scope == RoleScopeEnum.Tenant &&
-					x.Role.TenantId == request.TenantId &&
-					!x.Role.IsDeleted)
-				.Select(x => x.Role.Code)
-				.Distinct()
-				.OrderBy(x => x)
-				.ToListAsync(cancellationToken);
-
-			if (roleCodes.Count == 0)
-			{
-				return TenantLoginResult.Failed(
-					LoginFailure.NoActiveRole);
-			}
-
 			var passwordResult =
 				await signInManager.CheckPasswordSignInAsync(
 					user,
@@ -380,10 +516,38 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					LoginFailure.InvalidCredentials);
 			}
 
+			var roleCodes = await dbcontext.UserRoles
+				.AsNoTracking()
+				.Where(x =>
+					x.UserId == user.Id &&
+					x.Scope == RoleScopeEnum.Tenant &&
+					x.TenantId == request.TenantId &&
+					x.RevokedAt == null &&
+					x.Role.Scope == RoleScopeEnum.Tenant &&
+					x.Role.TenantId == request.TenantId &&
+					!x.Role.IsDeleted)
+				.Select(x => x.Role.Code)
+				.Distinct()
+				.OrderBy(x => x)
+				.ToListAsync(cancellationToken);
+
+			if (!TenantLoginFlowPolicy.IsResidentOnly(roleCodes))
+			{
+				return TenantLoginResult.Failed(
+					LoginFailure.TenantSelectionInvalid);
+			}
+
+			var refreshToken = await refreshTokenService.IssueAsync(
+				user.Id,
+				RoleScopeEnum.Tenant,
+				tenant.Id,
+				cancellationToken);
+
 			var accessToken = jwtTokenService.CreateAccessToken(
 				user,
 				RoleScopeEnum.Tenant,
-				roleCodes);
+				roleCodes,
+				refreshToken.SessionId);
 
 			return TenantLoginResult.Success(
 				new TenantAccessTokenResponse(
@@ -396,7 +560,100 @@ namespace EzCondo.BackEndServer.Services.Authentication
 					tenant.Id,
 					tenant.Slug,
 					roleCodes,
-					user.FirstPasswordSetAt is null));
+					user.FirstPasswordSetAt is null,
+					refreshToken.RawToken,
+					refreshToken.ExpiresAt));
+		}
+
+		public async Task<TenantLoginResult> RefreshTenantAsync(
+			RefreshTokenRequest request,
+			CancellationToken cancellationToken = default)
+		{
+			ArgumentNullException.ThrowIfNull(request);
+
+			var rotation = await refreshTokenService.RotateAsync(
+				request.RefreshToken,
+				RoleScopeEnum.Tenant,
+				null,
+				cancellationToken);
+
+			if (rotation is null || rotation.TenantId is not Guid tenantId)
+			{
+				return TenantLoginResult.Failed(
+					LoginFailure.InvalidRefreshToken);
+			}
+
+			var user = await dbcontext.Users
+				.SingleOrDefaultAsync(x =>
+					x.Id == rotation.UserId &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted,
+					cancellationToken);
+
+			var tenant = await dbcontext.Tenants
+				.AsNoTracking()
+				.SingleOrDefaultAsync(x => x.Id == tenantId, cancellationToken);
+
+			if (user is null || !CanSignIn(user) || tenant is null)
+			{
+				return TenantLoginResult.Failed(
+					LoginFailure.AccountUnavailable);
+			}
+
+			var now = timeProvider.GetUtcNow();
+			var tenantAvailable =
+				tenant.Status == TenantStatusEnum.Active ||
+				(tenant.Status == TenantStatusEnum.Trial &&
+				 tenant.TrialEndsAt.HasValue &&
+				 tenant.TrialEndsAt.Value > now);
+
+			if (!tenantAvailable)
+			{
+				return TenantLoginResult.Failed(
+					LoginFailure.TenantUnavailable);
+			}
+
+			var roleCodes = await dbcontext.UserRoles
+				.AsNoTracking()
+				.Where(x =>
+					x.UserId == user.Id &&
+					x.Scope == RoleScopeEnum.Tenant &&
+					x.TenantId == tenantId &&
+					x.RevokedAt == null &&
+					x.Role.Scope == RoleScopeEnum.Tenant &&
+					x.Role.TenantId == tenantId &&
+					!x.Role.IsDeleted)
+				.Select(x => x.Role.Code)
+				.Distinct()
+				.OrderBy(x => x)
+				.ToListAsync(cancellationToken);
+
+			if (roleCodes.Count == 0)
+			{
+				return TenantLoginResult.Failed(
+					LoginFailure.NoActiveRole);
+			}
+
+			var accessToken = jwtTokenService.CreateAccessToken(
+				user,
+				RoleScopeEnum.Tenant,
+				roleCodes,
+				rotation.Replacement.SessionId);
+
+			return TenantLoginResult.Success(
+			new TenantAccessTokenResponse(
+				accessToken.Token,
+				"Bearer",
+				accessToken.ExpiresAt,
+				user.Id,
+				user.Email!,
+				user.FullName,
+				tenant.Id,
+				tenant.Slug,
+				roleCodes,
+				user.FirstPasswordSetAt is null,
+				rotation.Replacement.RawToken,
+				rotation.Replacement.ExpiresAt));
 		}
 	}
 }

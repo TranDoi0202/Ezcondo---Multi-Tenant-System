@@ -1,11 +1,9 @@
 ﻿using EzCondo.BackEndServer.Contracts.TenantOperationsDashboard;
 
-namespace EzCondo.BackEndServer.Services.TenantOperationsDashboard
+namespace EzCondo.BackEndServer.Services.TenantOperationsDashboard;
+
+public interface ITenantOperationsDashboardService
 {
-	public interface ITenantOperationsDashboardService
-	{
-		Task<GetTenantOperationsDashboardResult> GetAsync(
-			GetTenantOperationsDashboardRequest request,
-			CancellationToken cancellationToken = default);
-	}
+	Task<GetTenantOperationsDashboardResult> GetAsync(
+		CancellationToken cancellationToken = default);
 }

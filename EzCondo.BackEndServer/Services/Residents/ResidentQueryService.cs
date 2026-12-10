@@ -87,6 +87,7 @@ namespace EzCondo.BackEndServer.Services.Residents
 				 {
 					 ResidentId = resident.Id,
 					 resident.FullName,
+					 resident.AvatarUrl,
 					 resident.Email,
 					 resident.PhoneNumber,
 					 resident.CitizenId,
@@ -170,7 +171,8 @@ namespace EzCondo.BackEndServer.Services.Residents
 						row.ContentType,
 						row.FileSizeBytes,
 						row.ImportedBy,
-						row.ContractCreatedAt)));
+						row.ContractCreatedAt),
+					row.AvatarUrl));
 		}
 
 		public async Task<SearchResidentsResult> SearchAsync(

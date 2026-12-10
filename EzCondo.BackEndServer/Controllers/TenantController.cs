@@ -10,9 +10,43 @@ namespace EzCondo.BackEndServer.Controllers
 	[Authorize(Policy = AuthPolicies.PlatformScope)]
 	[Route("api/platform/tenants")]
 	public sealed class TenantController(
-		ITenantService tenantService) 
+		ITenantService tenantService,
+		IPlatformTenantListService platformTenantListService)
 		: Controller
 	{
+		[HttpGet]
+		[Authorize(Policy = AuthPolicies.PlatformTenantRead)]
+		[ProducesResponseType<PlatformTenantListResponse>(
+			StatusCodes.Status200OK)]
+		[ProducesResponseType<ProblemDetails>(
+			StatusCodes.Status400BadRequest)]
+		public async Task<ActionResult<PlatformTenantListResponse>> GetList(
+			[FromQuery] GetPlatformTenantListRequest request,
+			CancellationToken cancellationToken)
+		{
+			var result = await platformTenantListService.GetAsync(
+				request,
+				cancellationToken);
+
+			if (result.IsSuccess)
+			{
+				return Ok(result.Value);
+			}
+
+			return result.Failure switch
+			{
+				GetPlatformTenantListFailure.InvalidRequest =>
+					BadRequest(CreateProblem(
+						StatusCodes.Status400BadRequest,
+						"invalid_tenant_list_request",
+						"Tham số phân trang không hợp lệ.")),
+
+				_ => Problem(
+					statusCode: StatusCodes.Status500InternalServerError,
+					title: "Không thể lấy danh sách chung cư.")
+			};
+		}
+
 		[HttpPost]
 		[ProducesResponseType<TenantResponse>(
 			StatusCodes.Status201Created)]

@@ -23,9 +23,11 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 				AppClaimTypes.Subject);
 
 			var tokenSecurityStamp = principal?.FindFirstValue(AppClaimTypes.SecurityStamp);
+			var tokenSessionId = principal?.FindFirstValue(AppClaimTypes.SessionId);
 
 			if(!Guid.TryParse(subject, out var userId) ||
-				string.IsNullOrWhiteSpace(tokenSecurityStamp))
+				string.IsNullOrWhiteSpace(tokenSecurityStamp) ||
+				!Guid.TryParse(tokenSessionId, out var sessionId))
 			{
 				context.Fail(
 					"Token không chứa thông tin người dùng hợp lệ.");
@@ -51,12 +53,24 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 			}
 
 			var scope = principal?.FindFirstValue(AppClaimTypes.Scope);
+			var now = timeProvider.GetUtcNow();
 
 			if(scope == "platform")
 			{
 				if(user.TenantId is not null)
 				{
 					context.Fail("Platform token không khớp tài khoản.");
+					return;
+				}
+
+				if (!await HasActiveSessionAsync(
+					userId,
+					sessionId,
+					RoleScopeEnum.Platform,
+					null,
+					context.HttpContext.RequestAborted))
+				{
+					context.Fail("Phiên đăng nhập đã bị đăng xuất.");
 					return;
 				}
 
@@ -89,6 +103,17 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 				return;
 			}
 
+			if (!await HasActiveSessionAsync(
+				userId,
+				sessionId,
+				RoleScopeEnum.Tenant,
+				tokenTenantId,
+				context.HttpContext.RequestAborted))
+			{
+				context.Fail("Phiên đăng nhập đã bị đăng xuất.");
+				return;
+			}
+
 			var tenant = await dbcontext.Tenants
 				.AsNoTracking()
 				.SingleOrDefaultAsync(
@@ -100,8 +125,6 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 				context.Fail("Không tìm thấy tenant.");
 				return;
 			}
-
-			var now = timeProvider.GetUtcNow();
 
 			var tenantIsAvailable =
 				tenant.Status == TenantStatusEnum.Active ||
@@ -144,6 +167,27 @@ namespace EzCondo.BackEndServer.Infrastructure.Authentication
 					!x.Role.IsDeleted &&
 					x.Role.Scope == scope &&
 					x.Role.TenantId == tenantId,
+					cancellationToken);
+		}
+
+		private Task<bool> HasActiveSessionAsync(
+			Guid userId,
+			Guid sessionId,
+			RoleScopeEnum scope,
+			Guid? tenantId,
+			CancellationToken cancellationToken)
+		{
+			var now = timeProvider.GetUtcNow();
+
+			return dbcontext.RefreshTokens
+				.AsNoTracking()
+				.AnyAsync(x =>
+					x.UserId == userId &&
+					x.SessionId == sessionId &&
+					x.Scope == scope &&
+					x.TenantId == tenantId &&
+					x.RevokedAt == null &&
+					x.ExpiresAt > now,
 					cancellationToken);
 		}
 	}

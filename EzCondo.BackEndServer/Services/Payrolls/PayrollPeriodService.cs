@@ -138,8 +138,11 @@ namespace EzCondo.BackEndServer.Services.Payrolls
 				.ToHashSet();
 
 			var attendancePeriod = new DateTimeOffset(
-				periodFrom.ToDateTime(TimeOnly.MinValue),
-				TimeSpan.FromHours(7));
+				periodFrom.ToDateTime(
+					TimeOnly.MinValue,
+					DateTimeKind.Unspecified),
+				TimeSpan.FromHours(7))
+				.ToUniversalTime();
 
 			var timesheets = await dbcontext.StaffTimeSheets
 				.AsNoTracking()

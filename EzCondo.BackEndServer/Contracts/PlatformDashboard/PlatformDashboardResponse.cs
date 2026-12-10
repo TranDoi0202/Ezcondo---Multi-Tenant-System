@@ -3,18 +3,20 @@
 namespace EzCondo.BackEndServer.Contracts.PlatformDashboard;
 
 public sealed record PlatformDashboardResponse(
-	DashboardPeriodResponse Period,
+	string Status,
+	DateTimeOffset? GeneratedAt,
+	DateTimeOffset? DataThrough,
+	DateTimeOffset? WindowStart,
+	DateTimeOffset? WindowEnd,
+	DateTimeOffset? NextRefreshAt,
+	string TimeZone,
+	PlatformDashboardDataResponse? Data);
+
+public sealed record PlatformDashboardDataResponse(
 	TenantStatisticsResponse Tenants,
 	RevenueStatisticsResponse Revenue,
 	RenewalStatisticsResponse Renewals,
 	ActiveUserStatisticsResponse Users);
-
-public sealed record DashboardPeriodResponse(
-	DateOnly From,
-	DateOnly To,
-	DateTimeOffset AsOf,
-	string TimeZone,
-	DashboardGranularity Granularity);
 
 public sealed record TenantStatisticsResponse(
 	int TotalTenants,

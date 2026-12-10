@@ -5,6 +5,8 @@ namespace EzCondo.BackEndServer.Services.PlatformDashboard;
 public interface IPlatformDashboardService
 {
 	Task<GetPlatformDashboardResult> GetAsync(
-		PlatformDashboardQuery query,
+		CancellationToken cancellationToken = default);
+
+	Task<GetPlatformDashboardResult> RefreshAsync(
 		CancellationToken cancellationToken = default);
 }

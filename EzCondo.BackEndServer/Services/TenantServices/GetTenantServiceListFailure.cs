@@ -4,9 +4,6 @@
 	{
 		None,
 		InvalidIdentity,
-		InvalidSearch,
-		InvalidFilter,
-		InvalidPaging,
 		TenatNotOperational,
 		PersistenceFailure
 	}

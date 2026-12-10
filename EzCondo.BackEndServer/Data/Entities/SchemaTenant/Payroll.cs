@@ -69,6 +69,4 @@ public class Payroll : ISoftDeletableEntity, IAuditableEntity
 	public ICollection<PayrollDetail> PayrollDetails { get; set; }
 		= new List<PayrollDetail>();
 
-	public ICollection<PayrollDisbursement> PayrollDisbursements { get; set; }
-		= new List<PayrollDisbursement>();
 }

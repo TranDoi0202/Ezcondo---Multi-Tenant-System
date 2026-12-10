@@ -213,6 +213,14 @@ namespace EzCondo.BackEndServer.Controllers
 						Detail = "Yêu cầu gia hạn không còn khớp subscription hiện tại."
 					}),
 
+				DeclineSubscriptionRenewalFailure.TrialRenewalCannotBeDeclined =>
+					Conflict(new ProblemDetails
+					{
+						Status = 409,
+						Title = "trial_renewal_cannot_be_declined",
+						Detail = "Gói dùng thử chỉ được phép gia hạn."
+					}),
+
 				_ => Problem(
 					statusCode: 500,
 					title: "decline_subscription_renewal_failed",

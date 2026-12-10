@@ -107,6 +107,7 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 			var response = new CurrentSubscriptionRenewalResponse(
 				renewal.RequestId,
 				"awaiting_tenant_decision",
+				renewal.SubscriptionStatus == SubscriptionStatusEnum.Active,
 				renewal.CreatedAt,
 				new CurrentSubscriptionSummaryResponse(
 					renewal.SubscriptionId,
@@ -171,6 +172,12 @@ namespace EzCondo.BackEndServer.Services.SubscriptionRenewals
 			{
 				return DeclineSubscriptionRenewalResult.Failed(
 					DeclineSubscriptionRenewalFailure.RenewalRequestAlreadyResponded);
+			}
+
+			if(renewal.SubscriptionStatus == SubscriptionStatusEnum.Trial)
+			{
+				return DeclineSubscriptionRenewalResult.Failed(
+					DeclineSubscriptionRenewalFailure.TrialRenewalCannotBeDeclined);
 			}
 
 			if(renewal.SubscriptionEndsAt != renewal.CurrentEndsAtSnapshot ||

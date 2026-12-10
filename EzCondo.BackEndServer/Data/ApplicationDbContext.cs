@@ -1,4 +1,4 @@
-﻿using EzCondo.BackEndServer.Data.Entities;
+using EzCondo.BackEndServer.Data.Entities;
 using EzCondo.BackEndServer.Data.Entities.SchemaIdentity;
 using EzCondo.BackEndServer.Data.Entities.SchemaNotification;
 using EzCondo.BackEndServer.Data.Entities.SchemaPayment;
@@ -22,6 +22,7 @@ namespace EzCondo.BackEndServer.Data
 		public DbSet<ProviderAccount> ProviderAccounts => Set<ProviderAccount>();
 		public DbSet<SubscriptionPaymentAllocation> SubscriptionPaymentAllocations => Set<SubscriptionPaymentAllocation>();
 		public DbSet<PaymentRequest> PaymentRequests => Set<PaymentRequest>();
+		public DbSet<TenantOperationsDashboardSnapshot> TenantOperationsDashboardSnapshots => Set<TenantOperationsDashboardSnapshot>();
 		public DbSet<SubscriptionPaymentAttempt> SubscriptionPaymentAttempts => Set<SubscriptionPaymentAttempt>();
 		public DbSet<Rule> Rules => Set<Rule>();
 		public DbSet<Complaint> Complaints => Set<Complaint>();
@@ -47,12 +48,18 @@ namespace EzCondo.BackEndServer.Data
 		public DbSet<ApartmentUtilityReading> ApartmentUtilityReadings => Set<ApartmentUtilityReading>();
 		public DbSet<ApartmentVehicleRegistration> ApartmentVehicleRegistrations => Set<ApartmentVehicleRegistration>();
 		public DbSet<StaffTimeSheet> StaffTimeSheets => Set<StaffTimeSheet>();
+		public DbSet<AttendanceQrSession> AttendanceQrSessions => Set<AttendanceQrSession>();
+		public DbSet<StaffAttendanceRecord> StaffAttendanceRecords => Set<StaffAttendanceRecord>();
 		public DbSet<TenantManagementReport> TenantManagementReports => Set<TenantManagementReport>();
+		public DbSet<InvoicePaymentAttempt> InvoicePaymentAttempts => Set<InvoicePaymentAttempt>();
 		public DbSet<InvoicePaymentAllocation> InvoicePaymentAllocations => Set<InvoicePaymentAllocation>();
 
 		public DbSet<TenantManagementReportExpense> TenantManagementReportExpenses => Set<TenantManagementReportExpense>();
 
 		public DbSet<ApartmentPopulationHistory> ApartmentPopulationHistories => Set<ApartmentPopulationHistory>();
+		public DbSet<PlatformDashboardSnapshot> PlatformDashboardSnapshots => Set<PlatformDashboardSnapshot>();
+		public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+		public DbSet<PasswordChangeChallenge> PasswordChangeChallenges => Set<PasswordChangeChallenge>();
 
 		protected override void OnModelCreating(ModelBuilder b)
 		{
@@ -73,16 +80,12 @@ namespace EzCondo.BackEndServer.Data
 			b.HasPostgresEnum<UserStatusEnum>(schema: "identity", name: "user_status_enum");
 			b.HasPostgresEnum<InvoicePaymentAttemptStatus>(schema: "tenant", name: "invoice_payment_attempt_status");
 			b.HasPostgresEnum<InvitationStatusEnum>(schema: "tenant", name: "invitation_status_enum");
-			b.HasPostgresEnum<PayrollDisbursementItemStatus>(schema: "tenant", name: "payroll_disbursement_item_status");
-			b.HasPostgresEnum<PayrollDisbursementStatus>(schema: "tenant", name: "payroll_disbursement_status");
 			b.HasPostgresEnum<PayrollStatusEnum>(schema: "tenant", name: "payroll_status_enum");
 			b.HasPostgresEnum<TenantInvoiceStatus>(schema: "tenant", name: "tenant_invoice_status");
 			b.HasPostgresEnum<UtilityTypeEnum>(schema: "tenant", name: "utility_type_enum");
 			b.HasPostgresEnum<VehicleTypeEnum>(schema: "tenant", name: "vehicle_type_enum");
 			b.HasPostgresEnum<PaymentRequestStatus>(schema: "payment", name: "payment_request_status");
 			b.HasPostgresEnum<PaymentTransactionStatus>(schema: "payment", name: "payment_transaction_status");
-			b.HasPostgresEnum<PayoutBatchStatus>(schema: "payment", name: "payout_batch_status");
-			b.HasPostgresEnum<PayoutItemStatusEnum>(schema: "payment", name: "payout_item_status_enum");
 			b.HasPostgresEnum<ProcessingStatusEnum>(schema: "payment", name: "processing_status_enum");
 			b.HasPostgresEnum<ProviderOwnerScope>(schema: "payment", name: "provider_owner_scope");
 			b.HasPostgresEnum<ApartmentOccupancyStatusEnum>(schema: "tenant", name: "apartment_occupancy_status_enum");

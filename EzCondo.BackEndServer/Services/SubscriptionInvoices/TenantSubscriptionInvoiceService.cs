@@ -101,6 +101,130 @@ namespace EzCondo.BackEndServer.Services.SubscriptionInvoices
 			return GetActionRequiredSubscriptionInvoiceResult.Success(response);
 		}
 
+		public async Task<GetSubscriptionPaymentStatusResult> GetPaymentStatusAsync(
+			Guid invoiceId,
+			CancellationToken cancellationToken = default)
+		{
+			if(!TryGetCurrentIdentity(
+				out var userId,
+				out var tenantId))
+			{
+				return GetSubscriptionPaymentStatusResult.Failed(
+					GetSubscriptionPaymentStatusFailure.InvalidIdentity);
+			}
+
+			var isTenantAdmin = await IsTenantAdminAsync(
+				userId,
+				tenantId,
+				cancellationToken);
+
+			if(!isTenantAdmin)
+			{
+				return GetSubscriptionPaymentStatusResult.Failed(
+					GetSubscriptionPaymentStatusFailure.TenantAdminRequired);
+			}
+
+			var invoice = await dbcontext.SubscriptionInvoices
+				.AsNoTracking()
+				.Where(x =>
+					x.Id == invoiceId &&
+					x.TenantId == tenantId &&
+					!x.IsDeleted)
+				.Select(x => new InvoicePaymentStatusRow(
+					x.Id,
+					x.InvoiceNo,
+					x.Status,
+					x.TotalAmount,
+					x.PaidAmount,
+					x.Currency,
+					x.SubscriptionPaymentAttempts
+					.OrderByDescending(a => a.CreatedAt)
+					.Select(a => new PaymentAttemptRow(
+						a.Status,
+						a.GatewayPaymentRequestId))
+					.FirstOrDefault(),
+					dbcontext.SubscriptionRenewalRequests
+					.Where(r => r.SubscriptionInvoiceId == x.Id)
+					.Select(r => (SubscriptionRenewalRequestStatus?)r.Status)
+					.FirstOrDefault()))
+				.SingleOrDefaultAsync(cancellationToken);
+
+			if(invoice is null)
+			{
+				return GetSubscriptionPaymentStatusResult.Failed(
+					GetSubscriptionPaymentStatusFailure.InvoiceNotFound);
+			}
+
+			PaymentRequestStatus? paymentRequestStatus = null;
+			DateTimeOffset? paymentLinkExpiresAt = null;
+			DateTimeOffset? paidAt = null;
+
+			if(invoice.LatestAttempt is not null)
+			{
+				var paymentRequest = await dbcontext.PaymentRequests
+					.AsNoTracking()
+					.Where(x => x.Id == invoice.LatestAttempt.PaymentRequestId)
+					.Select(x => new
+					{
+						x.Status,
+						x.ExpiresAt,
+						PaymentRequestId = x.Id
+					})
+					.SingleOrDefaultAsync(cancellationToken);
+
+				if(paymentRequest is not null)
+				{
+					paymentRequestStatus = paymentRequest.Status;
+					paymentLinkExpiresAt = paymentRequest.ExpiresAt;
+
+					paidAt = await dbcontext.PaymentTransactions
+						.AsNoTracking()
+						.Where(x =>
+							x.PaymentRequestId == paymentRequest.PaymentRequestId &&
+							x.Status == PaymentTransactionStatus.Verified)
+						.OrderByDescending(x => x.OccurredAt)
+						.Select(x => (DateTimeOffset?)x.OccurredAt)
+						.FirstOrDefaultAsync(cancellationToken);
+				}
+			}
+
+			var isPaid =
+				invoice.Status == SubscriptionInvoiceStatus.Paid ||
+				invoice.PaidAmount >= invoice.TotalAmount;
+
+			var now = timeProvider.GetUtcNow();
+			var qrVisible =
+				!isPaid &&
+				(paymentRequestStatus is
+					PaymentRequestStatus.Pending or
+					PaymentRequestStatus.Underpaid) &&
+				paymentLinkExpiresAt > now;
+
+			var response = new SubscriptionPaymentStatusResponse(
+				invoice.InvoiceId,
+				invoice.InvoiceNo,
+				ToWireValue(invoice.Status),
+				paymentRequestStatus is null
+					? null
+					: ToWireValue(paymentRequestStatus.Value),
+				invoice.LatestAttempt is null
+					? null
+					: ToWireValue(invoice.LatestAttempt.Status),
+				invoice.RenewalStatus is null
+					? null
+					: ToWireValue(invoice.RenewalStatus.Value),
+				invoice.TotalAmount,
+				invoice.PaidAmount,
+				Math.Max(invoice.TotalAmount - invoice.PaidAmount, 0),
+				invoice.Currency.Trim(),
+				isPaid,
+				qrVisible,
+				paidAt,
+				paymentLinkExpiresAt);
+
+			return GetSubscriptionPaymentStatusResult.Success(response);
+		}
+
 		private bool TryGetCurrentIdentity(
 			out Guid userId,
 			out Guid tenantId)
@@ -159,5 +283,23 @@ namespace EzCondo.BackEndServer.Services.SubscriptionInvoices
 			decimal TotalAmount,
 			decimal PaidAmount,
 			string Currency);
+
+		private sealed record InvoicePaymentStatusRow(
+			Guid InvoiceId,
+			string InvoiceNo,
+			SubscriptionInvoiceStatus Status,
+			decimal TotalAmount,
+			decimal PaidAmount,
+			string Currency,
+			PaymentAttemptRow? LatestAttempt,
+			SubscriptionRenewalRequestStatus? RenewalStatus);
+
+		private sealed record PaymentAttemptRow(
+			SubscriptionPaymentAttemptStatus Status,
+			Guid PaymentRequestId);
+
+		private static string ToWireValue<TEnum>(TEnum value)
+			where TEnum : struct, Enum =>
+			value.ToString().ToLowerInvariant();
 	}
 }
